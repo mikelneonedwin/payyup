@@ -95,7 +95,7 @@ export function WishlistPage() {
             <Empty title="No wishlist items" description="Add something you want to buy or subscribe to." />
           ) : (
             <div className="divide-y divide-[var(--border-subtle)]">
-              {active.map((item) => <WishlistRow key={item.id} item={item} sym={sym} onEdit={openEdit} onToggle={() => updateWishlistItem(item.id, { acquired: !item.acquired })} onDelete={() => removeWishlistItem(item.id)} />)}
+              {active.map((item) => <WishlistRow key={item.id} item={item} sym={sym} onEdit={openEdit} onToggle={() => updateWishlistItem(item.id, { acquired: !item.acquired })} onTogglePlan={() => updateWishlistItem(item.id, { included: !item.included })} onDelete={() => removeWishlistItem(item.id)} />)}
             </div>
           )}
         </Card>
@@ -104,7 +104,7 @@ export function WishlistPage() {
           <Card>
             <CardHeader title="Acquired" description="Things you've already gotten." />
             <div className="divide-y divide-[var(--border-subtle)]">
-              {acquired.map((item) => <WishlistRow key={item.id} item={item} sym={sym} onEdit={openEdit} onToggle={() => updateWishlistItem(item.id, { acquired: !item.acquired })} onDelete={() => removeWishlistItem(item.id)} />)}
+              {acquired.map((item) => <WishlistRow key={item.id} item={item} sym={sym} onEdit={openEdit} onToggle={() => updateWishlistItem(item.id, { acquired: !item.acquired })} onTogglePlan={() => updateWishlistItem(item.id, { included: !item.included })} onDelete={() => removeWishlistItem(item.id)} />)}
             </div>
           </Card>
         )}
@@ -176,12 +176,13 @@ export function WishlistPage() {
 }
 
 function WishlistRow({
-  item, sym, onEdit, onToggle, onDelete,
+  item, sym, onEdit, onToggle, onTogglePlan, onDelete,
 }: {
   item: WishlistItem
   sym: string
   onEdit: (item: WishlistItem) => void
   onToggle: () => void
+  onTogglePlan: () => void
   onDelete: () => void
 }) {
   const est = wishlistEstimateNgn(item)
@@ -189,6 +190,7 @@ function WishlistRow({
   const nativePrice = item.priceType === 'range'
     ? `${item.currency} ${item.amount}–${item.amountMax ?? item.amount}`
     : `${item.currency} ${item.amount}`
+  const planned = item.included && !item.acquired
   return (
     <div className="flex items-start gap-4 px-5 py-4 sm:items-center">
       <button type="button" onClick={onToggle} className="mt-0.5 shrink-0 text-[var(--text-faint)] hover:text-[var(--text)] sm:mt-0" aria-label={item.acquired ? `Mark ${item.name} as not acquired` : `Mark ${item.name} as acquired`}>
@@ -199,6 +201,7 @@ function WishlistRow({
           <span className={`text-sm font-medium ${item.acquired ? 'text-[var(--text-muted)] line-through' : ''}`}>{item.name}</span>
           <Badge tone={item.acquired ? 'good' : 'default'}>{item.acquired ? 'Acquired' : item.priceType === 'range' ? 'Range' : 'Fixed'}</Badge>
           {foreign && <Badge tone="muted">{item.currency}</Badge>}
+          {planned && <Badge tone="good">In plan</Badge>}
         </div>
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-faint)]">
           <span className="tabular-nums text-[var(--text-muted)]">
@@ -209,7 +212,18 @@ function WishlistRow({
           {item.note && <span>{item.note}</span>}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={planned}
+          aria-label={`Include ${item.name} in plan`}
+          onClick={onTogglePlan}
+          disabled={item.acquired}
+          className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors disabled:opacity-40 ${planned ? 'border-[var(--text)] bg-[var(--text)]' : 'border-[var(--border-input)] bg-[var(--bg-muted)]'}`}
+        >
+          <span className={`block h-[18px] w-[18px] rounded-full shadow-sm transition-transform ${planned ? 'translate-x-5 bg-[var(--bg)]' : 'translate-x-0 bg-white ring-1 ring-black/15 dark:bg-neutral-300 dark:ring-0'}`} />
+        </button>
         <button type="button" onClick={() => onEdit(item)} className="rounded-lg p-2 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]" aria-label={`Edit ${item.name}`}><Pencil className="h-4 w-4" /></button>
         <button type="button" onClick={onDelete} className="rounded-lg p-2 text-[var(--text-faint)] hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30 dark:hover:text-red-400" aria-label={`Delete ${item.name}`}><Trash2 className="h-4 w-4" /></button>
       </div>

@@ -24,16 +24,4 @@ export function formatMoney(amount: number, currency: CurrencyCode | string): st
   return `${sign}${symbol}${formatted}`
 }
 
-export function formatCompactMoney(amount: number, symbol: string): string {
-  const abs = Math.abs(amount)
-  const sign = amount < 0 ? '-' : ''
-  if (abs >= 1_000_000) {
-    const v = abs / 1_000_000
-    return `${sign}${symbol}${v % 1 === 0 ? v.toFixed(0) : v.toFixed(1)}M`
-  }
-  if (abs >= 1_000) {
-    const v = abs / 1_000
-    return `${sign}${symbol}${v % 1 === 0 ? v.toFixed(0) : v.toFixed(1)}k`
-  }
-  return `${sign}${symbol}${abs.toLocaleString('en-NG')}`
-}
+
