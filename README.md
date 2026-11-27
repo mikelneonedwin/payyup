@@ -1,32 +1,29 @@
-# React + TypeScript + Vite
+# Payyup
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Payyup is a local-first personal finance progressive web app for planning how incoming pay covers bills, debts, savings targets, and wish list items. Everything is stored locally in the browser using `localStorage`, with no backend or account required, and the interface supports both light and dark modes.
 
-Currently, two official plugins are available:
+## Overview
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The app is organized around three views. The dashboard shows your configured income, optional savings target (which can be toggled on or off), planned outgoings, and the remaining balance left after allocations. You can include or exclude individual bills, one-off expenses, and debts from the current plan, or mark debts as deferred so they stay tracked without affecting your active monthly math until you bring them back.
 
-## React Compiler
+The wish list tracks items you want to buy, supporting both fixed prices and estimated price ranges, including foreign-currency items with manual local-currency estimate ranges. Like bills, wish list items can be toggled in or out of the active allocation plan so you can see how they affect what remains. Settings let you configure the period label, currency, currency symbol, income, and savings target mode (percentage of income or fixed amount), or reset back to the seeded example data.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Tech Stack
 
-## Expanding the Oxlint configuration
+Payyup is built with React, TypeScript, Vite, Tailwind CSS, and TanStack Router, and uses `vite-plugin-pwa` for offline caching and installability.
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## Running Locally
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+Install dependencies and start the development server with Bun:
+
+```bash
+bun install
+bun run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+To create a production build and preview the PWA locally:
+
+```bash
+bun run build
+bun run preview
+```
