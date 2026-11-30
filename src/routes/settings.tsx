@@ -1,17 +1,33 @@
 import { useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { Check, Link2, RotateCcw, Trash2 } from 'lucide-react'
 import { Button, Card, CardHeader, Field, Input, PageHeader, Select } from '../components/ui'
+import { NumericAmountInput } from '../components/AmountInput'
 import { currencySymbol, formatMoney } from '../lib/format'
 import { savingsAmount } from '../lib/calc'
+import { buildSyncUrl } from '../lib/sync'
 import { useFinance } from '../store/finance'
 import { cn } from '../lib/cn'
 import type { CurrencyCode, SavingsType } from '../types'
 
 export function SettingsPage() {
-  const { state, settings, updateSettings, resetToDefaults } = useFinance()
+  const { state, settings, bills, updateSettings, clearBills, resetToDefaults } = useFinance()
+  const [confirmClear, setConfirmClear] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
+  const [copiedSync, setCopiedSync] = useState(false)
   const savingsEnabled = settings.savingsEnabled !== false
   const savings = savingsAmount(state)
+
+  const handleCopySyncLink = async () => {
+    try {
+      const url = await buildSyncUrl(state)
+      await navigator.clipboard.writeText(url)
+      setCopiedSync(true)
+      setTimeout(() => setCopiedSync(false), 2500)
+    } catch {
+      const url = await buildSyncUrl(state).catch(() => null)
+      if (url) window.prompt('Copy this sync link:', url)
+    }
+  }
 
   return (
     <div>
@@ -58,12 +74,10 @@ export function SettingsPage() {
                 />
               </Field>
               <Field label={`Income (${settings.currencySymbol})`} hint="How much comes in this period">
-                <Input
-                  type="number"
-                  min="0"
-                  step="any"
+                <NumericAmountInput
                   value={settings.monthlyIncome}
-                  onChange={(e) => updateSettings({ monthlyIncome: Math.max(0, Number(e.target.value) || 0) })}
+                  onNumericChange={(monthlyIncome) => updateSettings({ monthlyIncome })}
+                  placeholder="0"
                 />
               </Field>
             </div>
@@ -110,12 +124,10 @@ export function SettingsPage() {
                     </Select>
                   </Field>
                   <Field label={settings.savingsType === 'percent' ? 'Savings percent' : `Savings amount (${settings.currencySymbol})`}>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="any"
+                    <NumericAmountInput
                       value={settings.savingsValue}
-                      onChange={(e) => updateSettings({ savingsValue: Math.max(0, Number(e.target.value) || 0) })}
+                      onNumericChange={(savingsValue) => updateSettings({ savingsValue })}
+                      placeholder="0"
                     />
                   </Field>
                 </div>
@@ -140,27 +152,60 @@ export function SettingsPage() {
             </div>
           </Card>
 
-          <Card className="border-red-200 dark:border-red-900/40">
-            <CardHeader title="Reset data" description="Restore the example data from your story. This replaces your current local data." />
+          <Card>
+            <CardHeader title="Sync between devices" description="Copy a link containing all your bills, wishlist, and settings to transfer or merge on another device." />
             <div className="px-5 py-4">
-              {!confirmReset ? (
-                <Button variant="danger" onClick={() => setConfirmReset(true)}>
-                  <RotateCcw className="h-4 w-4" /> Reset to example
-                </Button>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="danger"
-                    onClick={() => {
-                      resetToDefaults()
-                      setConfirmReset(false)
-                    }}
-                  >
-                    Confirm reset
+              <Button variant="secondary" onClick={handleCopySyncLink}>
+                {copiedSync ? <Check className="h-4 w-4 text-[var(--success)]" /> : <Link2 className="h-4 w-4" />}
+                {copiedSync ? 'Sync link copied' : 'Copy sync link'}
+              </Button>
+            </div>
+          </Card>
+
+          <Card className="border-red-200 dark:border-red-900/40">
+            <CardHeader title="Clear & reset" description="Clear just your bills list, or completely reset everything back to defaults." />
+            <div className="space-y-3 px-5 py-4">
+              <div>
+                {!confirmClear ? (
+                  <Button variant="secondary" disabled={bills.length === 0} onClick={() => setConfirmClear(true)}>
+                    <Trash2 className="h-4 w-4" /> Clear bills
                   </Button>
-                  <Button variant="secondary" onClick={() => setConfirmReset(false)}>Cancel</Button>
-                </div>
-              )}
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="danger"
+                      onClick={() => {
+                        clearBills()
+                        setConfirmClear(false)
+                      }}
+                    >
+                      Confirm clear bills
+                    </Button>
+                    <Button variant="secondary" onClick={() => setConfirmClear(false)}>Cancel</Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-[var(--border-subtle)] pt-3">
+                {!confirmReset ? (
+                  <Button variant="danger" onClick={() => setConfirmReset(true)}>
+                    <RotateCcw className="h-4 w-4" /> Reset everything
+                  </Button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="danger"
+                      onClick={() => {
+                        resetToDefaults()
+                        setConfirmReset(false)
+                      }}
+                    >
+                      Confirm reset
+                    </Button>
+                    <Button variant="secondary" onClick={() => setConfirmReset(false)}>Cancel</Button>
+                  </div>
+                )}
+              </div>
             </div>
           </Card>
         </div>

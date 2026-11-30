@@ -24,4 +24,22 @@ export function formatMoney(amount: number, currency: CurrencyCode | string): st
   return `${sign}${symbol}${formatted}`
 }
 
+export function formatAmountInput(raw: string): string {
+  const cleaned = raw.replace(/[^\d.]/g, '')
+  if (!cleaned) return ''
+  const dotIndex = cleaned.indexOf('.')
+  const intRaw = dotIndex === -1 ? cleaned : cleaned.slice(0, dotIndex)
+  const decRaw = dotIndex === -1 ? null : cleaned.slice(dotIndex + 1).replace(/\./g, '')
+  const normalizedInt = intRaw.replace(/^0+(?=\d)/, '') || (intRaw ? '0' : '')
+  const formattedInt = normalizedInt.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  if (decRaw === null) return formattedInt
+  return `${formattedInt || '0'}.${decRaw}`
+}
+
+export function parseAmountInput(value: string): number {
+  const numeric = Number(value.replace(/,/g, ''))
+  if (!Number.isFinite(numeric) || numeric < 0) return 0
+  return numeric
+}
+
 

@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Circle, GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, Circle, GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Badge, Button, Card, CardHeader, Empty, PageHeader, Stat } from '../components/ui'
 import { BillFormModal } from '../components/BillFormModal'
 import { formatMoney } from '../lib/format'
 import { isBillPlanned, plannedBillsTotal, plannedByKind, plannedWishlistTotalNgn, savingsAmount, wishlistPlannedAmountNgn } from '../lib/calc'
 import { useFinance } from '../store/finance'
 import { cn } from '../lib/cn'
-import type { BillItem } from '../types'
+import type { BillItem, BillKind } from '../types'
 
 export function DashboardPage() {
-  const { settings, bills, wishlist, addBill, updateBill, removeBill, reorderBills, updateWishlistItem } = useFinance()
+  const { settings, bills, wishlist, addBill, updateBill, removeBill, clearBills, reorderBills, updateWishlistItem } = useFinance()
   const sym = settings.currencySymbol || '₦'
   const income = settings.monthlyIncome || 0
   const savingsEnabled = settings.savingsEnabled !== false
@@ -23,6 +23,12 @@ export function DashboardPage() {
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [editing, setEditing] = useState<BillItem | null>(null)
   const [addingBill, setAddingBill] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [openGroups, setOpenGroups] = useState<Record<BillKind, boolean>>({
+    recurring: true,
+    'one-off': true,
+    debt: true,
+  })
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -79,146 +85,211 @@ export function DashboardPage() {
           <CardHeader
             title="Allocation plan"
             description="Toggle what you intend to pay when money comes in. Drag items to reorder. Deferred debts stay out unless you activate them."
-            action={<Button variant="secondary" onClick={() => setAddingBill(true)}><Plus className="h-4 w-4" /> Add item</Button>}
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                {bills.length > 0 && (
+                  !confirmClear ? (
+                    <Button variant="ghost" onClick={() => setConfirmClear(true)}>Clear</Button>
+                  ) : (
+                    <>
+                      <Button
+                        variant="danger"
+                        onClick={() => {
+                          clearBills()
+                          setConfirmClear(false)
+                        }}
+                      >
+                        Confirm clear
+                      </Button>
+                      <Button variant="ghost" onClick={() => setConfirmClear(false)}>Cancel</Button>
+                    </>
+                  )
+                )}
+                <Button variant="secondary" onClick={() => setAddingBill(true)}><Plus className="h-4 w-4" /> Add item</Button>
+              </div>
+            }
           />
           {bills.length === 0 ? (
             <Empty title="No bills yet" description="Add bills, one-off expenses, or debts from the Bills page." />
           ) : (
             <div className="divide-y divide-[var(--border-subtle)]">
-              {bills.map((bill) => {
-                const planned = isBillPlanned(bill)
-                const deferred = bill.kind === 'debt' && bill.debtStatus === 'deferred'
+              {(
+                [
+                  { kind: 'recurring', label: 'Recurring', items: bills.filter((b) => b.kind === 'recurring'), total: byKind.recurring },
+                  { kind: 'one-off', label: 'One-offs', items: bills.filter((b) => b.kind === 'one-off'), total: byKind.oneOff },
+                  { kind: 'debt', label: 'Debts', items: bills.filter((b) => b.kind === 'debt'), total: byKind.debt },
+                ] as const
+              ).map((group) => {
+                const isOpen = openGroups[group.kind]
                 return (
-                  <div
-                    key={bill.id}
-                    className={cn(
-                      'group relative flex items-center gap-3 px-5 py-4 transition-colors',
-                      dragOverId === bill.id && dragId !== bill.id && 'bg-[var(--bg-subtle)]',
-                      dragId === bill.id && 'opacity-50',
-                    )}
-                    onContextMenu={(e) => {
-                      e.preventDefault()
-                      setMenuFor(bill.id)
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault()
-                      if (dragId) setDragOverId(bill.id)
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      if (dragId) reorderBills(dragId, bill.id)
-                      setDragId(null)
-                      setDragOverId(null)
-                    }}
-                  >
+                  <div key={group.kind}>
                     <button
                       type="button"
-                      draggable
-                      onDragStart={(e) => {
-                        setDragId(bill.id)
-                        e.dataTransfer.effectAllowed = 'move'
-                        e.dataTransfer.setData('text/plain', bill.id)
-                      }}
-                      onDragEnd={() => {
-                        setDragId(null)
-                        setDragOverId(null)
-                      }}
-                      className="shrink-0 cursor-grab rounded p-1 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-muted)] active:cursor-grabbing"
-                      aria-label={`Drag to reorder ${bill.name}`}
-                      title="Drag to reorder"
+                      onClick={() => setOpenGroups((prev) => ({ ...prev, [group.kind]: !prev[group.kind] }))}
+                      aria-expanded={isOpen}
+                      className="flex w-full items-center justify-between gap-3 bg-[var(--bg-subtle)] px-5 py-3 text-left transition-colors hover:bg-[var(--bg-muted)]"
                     >
-                      <GripVertical className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={planned}
-                      aria-label={`Include ${bill.name} in plan`}
-                      onClick={() => {
-                        if (deferred) {
-                          updateBill(bill.id, { debtStatus: 'active', included: true })
-                          return
-                        }
-                        updateBill(bill.id, { included: !bill.included })
-                      }}
-                      className={cn(
-                        'inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors',
-                        planned ? 'border-[var(--text)] bg-[var(--text)]' : 'border-[var(--border-input)] bg-[var(--bg-muted)]',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'block h-[18px] w-[18px] rounded-full shadow-sm transition-transform',
-                          planned
-                            ? 'translate-x-5 bg-[var(--bg)]'
-                            : 'translate-x-0 bg-white ring-1 ring-black/15 dark:bg-neutral-300 dark:ring-0',
+                      <div className="flex items-center gap-2">
+                        {isOpen ? (
+                          <ChevronDown className="h-4 w-4 text-[var(--text-faint)]" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 text-[var(--text-faint)]" />
                         )}
-                      />
+                        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          {group.label}
+                        </span>
+                        <Badge tone="muted">{group.items.length}</Badge>
+                      </div>
+                      <span className="text-xs font-medium tabular-nums text-[var(--text-muted)]">
+                        {formatMoney(group.total, sym)}
+                      </span>
                     </button>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={cn('text-sm font-medium', !planned && 'text-[var(--text-muted)]', bill.paid && 'text-[var(--text-muted)]')}>{bill.name}</span>
-                        <Badge tone={bill.kind === 'debt' ? (deferred ? 'muted' : 'warn') : 'default'}>
-                          {bill.kind === 'recurring' ? 'Recurring' : bill.kind === 'one-off' ? 'One-off' : deferred ? 'Debt · deferred' : 'Debt'}
-                        </Badge>
-                        {bill.paid && <Badge tone="good">Paid</Badge>}
-                      </div>
-                      {bill.note && <div className="mt-0.5 text-xs text-[var(--text-faint)]">{bill.note}</div>}
-                    </div>
-
-                    <div className={cn('shrink-0 text-sm font-medium tabular-nums', !planned && 'text-[var(--text-faint)]')}>
-                      {formatMoney(bill.amount || 0, sym)}
-                    </div>
-
-                    <div className="relative shrink-0" ref={menuFor === bill.id ? menuRef : undefined}>
-                      <button
-                        type="button"
-                        onClick={() => setMenuFor(menuFor === bill.id ? null : bill.id)}
-                        className="rounded-lg p-1.5 text-[var(--text-faint)] opacity-100 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
-                        aria-label={`Actions for ${bill.name}`}
-                        aria-haspopup="menu"
-                        aria-expanded={menuFor === bill.id}
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </button>
-                      {menuFor === bill.id && (
-                        <div className="absolute right-0 top-full z-20 mt-1 min-w-[160px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                            onClick={() => {
-                              setEditing(bill)
-                              setMenuFor(null)
-                            }}
-                          >
-                            <Pencil className="h-3.5 w-3.5" /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                            onClick={() => {
-                              updateBill(bill.id, { paid: !bill.paid })
-                              setMenuFor(null)
-                            }}
-                          >
-                            {bill.paid ? <Circle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                            {bill.paid ? 'Mark as unpaid' : 'Mark as paid'}
-                          </button>
-                          <div className="my-1 h-px bg-[var(--border-subtle)]" />
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
-                            onClick={() => {
-                              removeBill(bill.id)
-                              setMenuFor(null)
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Delete
-                          </button>
+                    {isOpen && (
+                      group.items.length === 0 ? (
+                        <div className="px-5 py-4 text-xs text-[var(--text-faint)]">
+                          No {group.label.toLowerCase()} yet.
                         </div>
-                      )}
-                    </div>
+                      ) : (
+                        <div className="divide-y divide-[var(--border-subtle)]">
+                          {group.items.map((bill) => {
+                            const planned = isBillPlanned(bill)
+                            const deferred = bill.kind === 'debt' && bill.debtStatus === 'deferred'
+                            return (
+                              <div
+                                key={bill.id}
+                                className={cn(
+                                  'group relative flex items-center gap-3 px-5 py-4 transition-colors',
+                                  dragOverId === bill.id && dragId !== bill.id && 'bg-[var(--bg-subtle)]',
+                                  dragId === bill.id && 'opacity-50',
+                                )}
+                                onContextMenu={(e) => {
+                                  e.preventDefault()
+                                  setMenuFor(bill.id)
+                                }}
+                                onDragOver={(e) => {
+                                  e.preventDefault()
+                                  if (dragId) setDragOverId(bill.id)
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault()
+                                  if (dragId) reorderBills(dragId, bill.id)
+                                  setDragId(null)
+                                  setDragOverId(null)
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  draggable
+                                  onDragStart={(e) => {
+                                    setDragId(bill.id)
+                                    e.dataTransfer.effectAllowed = 'move'
+                                    e.dataTransfer.setData('text/plain', bill.id)
+                                  }}
+                                  onDragEnd={() => {
+                                    setDragId(null)
+                                    setDragOverId(null)
+                                  }}
+                                  className="shrink-0 cursor-grab rounded p-1 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-muted)] active:cursor-grabbing"
+                                  aria-label={`Drag to reorder ${bill.name}`}
+                                  title="Drag to reorder"
+                                >
+                                  <GripVertical className="h-4 w-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={planned}
+                                  aria-label={`Include ${bill.name} in plan`}
+                                  onClick={() => {
+                                    if (deferred) {
+                                      updateBill(bill.id, { debtStatus: 'active', included: true })
+                                      return
+                                    }
+                                    updateBill(bill.id, { included: !bill.included })
+                                  }}
+                                  className={cn(
+                                    'inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors',
+                                    planned ? 'border-[var(--text)] bg-[var(--text)]' : 'border-[var(--border-input)] bg-[var(--bg-muted)]',
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      'block h-[18px] w-[18px] rounded-full shadow-sm transition-transform',
+                                      planned
+                                        ? 'translate-x-5 bg-[var(--bg)]'
+                                        : 'translate-x-0 bg-white ring-1 ring-black/15 dark:bg-neutral-300 dark:ring-0',
+                                    )}
+                                  />
+                                </button>
+
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className={cn('text-sm font-medium', !planned && 'text-[var(--text-muted)]', bill.paid && 'text-[var(--text-muted)]')}>{bill.name}</span>
+                                    {deferred && <Badge tone="muted">Deferred</Badge>}
+                                    {bill.paid && <Badge tone="good">Paid</Badge>}
+                                  </div>
+                                  {bill.note && <div className="mt-0.5 text-xs text-[var(--text-faint)]">{bill.note}</div>}
+                                </div>
+
+                                <div className={cn('shrink-0 text-sm font-medium tabular-nums', !planned && 'text-[var(--text-faint)]')}>
+                                  {formatMoney(bill.amount || 0, sym)}
+                                </div>
+
+                                <div className="relative shrink-0" ref={menuFor === bill.id ? menuRef : undefined}>
+                                  <button
+                                    type="button"
+                                    onClick={() => setMenuFor(menuFor === bill.id ? null : bill.id)}
+                                    className="rounded-lg p-1.5 text-[var(--text-faint)] opacity-100 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                                    aria-label={`Actions for ${bill.name}`}
+                                    aria-haspopup="menu"
+                                    aria-expanded={menuFor === bill.id}
+                                  >
+                                    <MoreHorizontal className="h-4 w-4" />
+                                  </button>
+                                  {menuFor === bill.id && (
+                                    <div className="absolute right-0 top-full z-20 mt-1 min-w-[160px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                        onClick={() => {
+                                          setEditing(bill)
+                                          setMenuFor(null)
+                                        }}
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" /> Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                        onClick={() => {
+                                          updateBill(bill.id, { paid: !bill.paid })
+                                          setMenuFor(null)
+                                        }}
+                                      >
+                                        {bill.paid ? <Circle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                                        {bill.paid ? 'Mark as unpaid' : 'Mark as paid'}
+                                      </button>
+                                      <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                                        onClick={() => {
+                                          removeBill(bill.id)
+                                          setMenuFor(null)
+                                        }}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )
+                    )}
                   </div>
                 )
               })}

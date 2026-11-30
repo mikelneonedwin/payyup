@@ -1,6 +1,29 @@
+import { createId } from './id'
 import type { FinanceState } from '../types'
 
 const KEY = 'payyup_state_v1'
+
+export function normalizeFinanceState(parsed: FinanceState): FinanceState {
+  const fallbackNow = new Date().toISOString()
+  return {
+    ...parsed,
+    settings: {
+      ...parsed.settings,
+      updatedAt: parsed.settings.updatedAt || fallbackNow,
+    },
+    bills: (parsed.bills ?? []).map((item) => ({
+      ...item,
+      id: item.id || createId(),
+      updatedAt: item.updatedAt || item.createdAt || fallbackNow,
+    })),
+    wishlist: (parsed.wishlist ?? []).map((item) => ({
+      ...item,
+      id: item.id || createId(),
+      included: item.included ?? false,
+      updatedAt: item.updatedAt || item.createdAt || fallbackNow,
+    })),
+  }
+}
 
 export function loadState(): FinanceState | null {
   if (typeof window === 'undefined') return null
@@ -9,13 +32,7 @@ export function loadState(): FinanceState | null {
     if (!raw) return null
     const parsed = JSON.parse(raw) as FinanceState
     if (!parsed || parsed.version !== 1) return null
-    return {
-      ...parsed,
-      wishlist: parsed.wishlist.map((item) => ({
-        ...item,
-        included: item.included ?? false,
-      })),
-    }
+    return normalizeFinanceState(parsed)
   } catch {
     return null
   }

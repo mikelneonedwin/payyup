@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { CheckCircle2, Circle, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { Badge, Button, Card, CardHeader, Empty, Field, Input, PageHeader, Select } from '../components/ui'
-import { formatMoney } from '../lib/format'
+import { AmountInput } from '../components/AmountInput'
+import { formatAmountInput, formatMoney, parseAmountInput } from '../lib/format'
 import { wishlistEstimateNgn } from '../lib/calc'
 import { useFinance } from '../store/finance'
 import type { CurrencyCode, WishlistItem, WishlistPriceType } from '../types'
@@ -32,11 +33,11 @@ function toForm(item: WishlistItem): FormState {
   return {
     name: item.name,
     priceType: item.priceType,
-    amount: String(item.amount ?? ''),
-    amountMax: String(item.amountMax ?? ''),
+    amount: item.amount ? formatAmountInput(String(item.amount)) : '',
+    amountMax: item.amountMax ? formatAmountInput(String(item.amountMax)) : '',
     currency: item.currency,
-    estimateMinNgn: item.estimateMinNgn != null ? String(item.estimateMinNgn) : '',
-    estimateMaxNgn: item.estimateMaxNgn != null ? String(item.estimateMaxNgn) : '',
+    estimateMinNgn: item.estimateMinNgn != null ? formatAmountInput(String(item.estimateMinNgn)) : '',
+    estimateMaxNgn: item.estimateMaxNgn != null ? formatAmountInput(String(item.estimateMaxNgn)) : '',
     note: item.note ?? '',
   }
 }
@@ -56,8 +57,8 @@ export function WishlistPage() {
     e.preventDefault()
     const name = form.name.trim()
     if (!name) return
-    const amount = Math.max(0, Number(form.amount) || 0)
-    const amountMax = form.priceType === 'range' ? Math.max(amount, Number(form.amountMax) || amount) : undefined
+    const amount = parseAmountInput(form.amount)
+    const amountMax = form.priceType === 'range' ? Math.max(amount, parseAmountInput(form.amountMax) || amount) : undefined
     const isForeign = form.currency !== 'NGN'
     const payload = {
       name,
@@ -65,8 +66,8 @@ export function WishlistPage() {
       amount,
       amountMax,
       currency: form.currency,
-      estimateMinNgn: isForeign && form.estimateMinNgn ? Math.max(0, Number(form.estimateMinNgn) || 0) : undefined,
-      estimateMaxNgn: isForeign && form.estimateMaxNgn ? Math.max(0, Number(form.estimateMaxNgn) || 0) : undefined,
+      estimateMinNgn: isForeign && form.estimateMinNgn ? parseAmountInput(form.estimateMinNgn) : undefined,
+      estimateMaxNgn: isForeign && form.estimateMaxNgn ? parseAmountInput(form.estimateMaxNgn) : undefined,
       note: form.note.trim() || undefined,
       acquired: editing?.acquired ?? false,
       included: editing?.included ?? false,
@@ -142,21 +143,21 @@ export function WishlistPage() {
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={form.priceType === 'range' ? 'Min price' : 'Price'}>
-                  <Input type="number" min="0" step="any" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" />
+                  <AmountInput value={form.amount} onValueChange={(amount) => setForm({ ...form, amount })} placeholder="0" />
                 </Field>
                 {form.priceType === 'range' && (
                   <Field label="Max price">
-                    <Input type="number" min="0" step="any" value={form.amountMax} onChange={(e) => setForm({ ...form, amountMax: e.target.value })} placeholder="0" />
+                    <AmountInput value={form.amountMax} onValueChange={(amountMax) => setForm({ ...form, amountMax })} placeholder="0" />
                   </Field>
                 )}
               </div>
               {form.currency !== 'NGN' && (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Estimate min (₦)" hint="Optional naira estimate">
-                    <Input type="number" min="0" step="any" value={form.estimateMinNgn} onChange={(e) => setForm({ ...form, estimateMinNgn: e.target.value })} placeholder="15000" />
+                    <AmountInput value={form.estimateMinNgn} onValueChange={(estimateMinNgn) => setForm({ ...form, estimateMinNgn })} placeholder="15,000" />
                   </Field>
                   <Field label="Estimate max (₦)" hint="Optional naira estimate">
-                    <Input type="number" min="0" step="any" value={form.estimateMaxNgn} onChange={(e) => setForm({ ...form, estimateMaxNgn: e.target.value })} placeholder="20000" />
+                    <AmountInput value={form.estimateMaxNgn} onValueChange={(estimateMaxNgn) => setForm({ ...form, estimateMaxNgn })} placeholder="20,000" />
                   </Field>
                 </div>
               )}

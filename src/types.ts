@@ -22,6 +22,7 @@ export interface BillItem {
   /** Marked as paid for the current period. Paid items still count in plan totals. */
   paid?: boolean
   createdAt: string
+  updatedAt?: string
 }
 
 export interface WishlistItem {
@@ -41,6 +42,7 @@ export interface WishlistItem {
   /** Whether this item is included in dashboard allocation math. */
   included: boolean
   createdAt: string
+  updatedAt?: string
 }
 
 export interface Settings {
@@ -52,6 +54,7 @@ export interface Settings {
   savingsValue: number
   /** Display name for the plan period. */
   periodLabel: string
+  updatedAt?: string
 }
 
 export interface FinanceState {

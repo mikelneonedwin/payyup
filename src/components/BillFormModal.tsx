@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { X } from 'lucide-react'
 import { Button, Field, Input, Select } from './ui'
+import { AmountInput } from './AmountInput'
+import { formatAmountInput, parseAmountInput } from '../lib/format'
 import type { BillItem, BillKind, DebtStatus } from '../types'
 
 type FormState = {
@@ -14,11 +16,11 @@ type FormState = {
 
 function toForm(bill?: BillItem | null): FormState {
   if (!bill) {
-    return { name: '', amount: '', kind: 'recurring', debtStatus: 'active', note: '', included: true }
+    return { name: '', amount: '', kind: 'one-off', debtStatus: 'active', note: '', included: true }
   }
   return {
     name: bill.name,
-    amount: String(bill.amount ?? ''),
+    amount: bill.amount ? formatAmountInput(String(bill.amount)) : '',
     kind: bill.kind,
     debtStatus: bill.debtStatus ?? 'active',
     note: bill.note ?? '',
@@ -43,7 +45,7 @@ export function BillFormModal({
     e.preventDefault()
     const name = form.name.trim()
     if (!name) return
-    const amount = Math.max(0, Number(form.amount) || 0)
+    const amount = parseAmountInput(form.amount)
     onSave({
       name,
       amount,
@@ -72,12 +74,12 @@ export function BillFormModal({
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Amount" hint={`In ${currencySymbol}`}>
-              <Input type="number" min="0" step="any" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" />
+              <AmountInput value={form.amount} onValueChange={(amount) => setForm({ ...form, amount })} placeholder="0" />
             </Field>
             <Field label="Type">
               <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as BillKind })}>
-                <option value="recurring">Recurring</option>
                 <option value="one-off">One-off</option>
+                <option value="recurring">Recurring</option>
                 <option value="debt">Debt / loan</option>
               </Select>
             </Field>
