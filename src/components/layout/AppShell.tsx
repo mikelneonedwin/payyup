@@ -18,7 +18,6 @@ import type { FinanceState } from '../../types'
 
 const navItems = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/wishlist', label: 'Wishlist', icon: Wallet },
   { to: '/settings', label: 'Settings', icon: Settings2 },
 ] as const
 

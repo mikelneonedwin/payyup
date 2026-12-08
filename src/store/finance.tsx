@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { createId } from '../lib/id'
 import { loadState, normalizeFinanceState, saveState } from '../lib/storage'
 import { createDefaultState } from './defaults'
-import type { BillItem, FinanceState, Settings, WishlistItem } from '../types'
+import { wishlistPlannedAmountNgn } from '../lib/calc'
+import type { BillItem, BillKind, FinanceState, Settings, WishlistItem } from '../types'
 
 interface FinanceContextValue {
   state: FinanceState
@@ -18,6 +19,9 @@ interface FinanceContextValue {
   addWishlistItem: (item: Omit<WishlistItem, 'id' | 'createdAt'>) => void
   updateWishlistItem: (id: string, patch: Partial<Omit<WishlistItem, 'id' | 'createdAt'>>) => void
   removeWishlistItem: (id: string) => void
+  reorderWishlist: (fromId: string, toId: string) => void
+  moveBillToWishlist: (id: string) => void
+  moveWishlistToBill: (id: string, kind: BillKind) => void
   replaceState: (next: FinanceState) => void
   resetToDefaults: () => void
 }
@@ -100,6 +104,69 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setState((prev) => ({ ...prev, wishlist: prev.wishlist.filter((w) => w.id !== id) }))
     }
 
+    const reorderWishlist = (fromId: string, toId: string) => {
+      if (fromId === toId) return
+      setState((prev) => {
+        const fromIndex = prev.wishlist.findIndex((w) => w.id === fromId)
+        const toIndex = prev.wishlist.findIndex((w) => w.id === toId)
+        if (fromIndex < 0 || toIndex < 0) return prev
+        const next = [...prev.wishlist]
+        const [moved] = next.splice(fromIndex, 1)
+        next.splice(toIndex, 0, moved)
+        return { ...prev, wishlist: next }
+      })
+    }
+
+    const moveBillToWishlist = (id: string) => {
+      const now = new Date().toISOString()
+      setState((prev) => {
+        const bill = prev.bills.find((b) => b.id === id)
+        if (!bill) return prev
+        const newWish: WishlistItem = {
+          id: createId(),
+          name: bill.name,
+          priceType: 'fixed',
+          amount: bill.amount,
+          currency: prev.settings.currency || 'NGN',
+          note: bill.note,
+          acquired: Boolean(bill.paid),
+          included: bill.included,
+          createdAt: now,
+          updatedAt: now,
+        }
+        return {
+          ...prev,
+          bills: prev.bills.filter((b) => b.id !== id),
+          wishlist: [newWish, ...prev.wishlist],
+        }
+      })
+    }
+
+    const moveWishlistToBill = (id: string, kind: BillKind) => {
+      const now = new Date().toISOString()
+      setState((prev) => {
+        const item = prev.wishlist.find((w) => w.id === id)
+        if (!item) return prev
+        const newBill: BillItem = {
+          id: createId(),
+          name: item.name,
+          amount: wishlistPlannedAmountNgn(item) || item.amount || 0,
+          kind,
+          debtStatus: kind === 'debt' ? 'active' : undefined,
+          note: item.note,
+          included: item.included,
+          paid: item.acquired,
+          createdAt: now,
+          updatedAt: now,
+        }
+        return {
+          ...prev,
+          wishlist: prev.wishlist.filter((w) => w.id !== id),
+          bills: [newBill, ...prev.bills],
+        }
+      })
+    }
+
     const replaceState = (next: FinanceState) => {
       setState(normalizeFinanceState(next))
     }
@@ -122,6 +189,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       addWishlistItem,
       updateWishlistItem,
       removeWishlistItem,
+      reorderWishlist,
+      moveBillToWishlist,
+      moveWishlistToBill,
       replaceState,
       resetToDefaults,
     }
