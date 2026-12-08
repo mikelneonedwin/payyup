@@ -1,7 +1,6 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { AppShell } from './components/layout/AppShell'
 import { DashboardPage } from './routes/dashboard'
-import { WishlistPage } from './routes/wishlist'
 import { SettingsPage } from './routes/settings'
 
 const rootRoute = createRootRoute({
@@ -14,12 +13,6 @@ const dashboardRoute = createRoute({
   component: DashboardPage,
 })
 
-const wishlistRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/wishlist',
-  component: WishlistPage,
-})
-
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -28,7 +21,6 @@ const settingsRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   dashboardRoute,
-  wishlistRoute,
   settingsRoute,
 ])
 
