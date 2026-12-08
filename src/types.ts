@@ -21,6 +21,10 @@ export interface BillItem {
   included: boolean
   /** Marked as paid for the current period. Paid items still count in plan totals. */
   paid?: boolean
+  /** Optional parent bill ID for nesting/grouping bills. */
+  parentId?: string
+  /** True when this item is a group label whose cost is summed from its children. */
+  isGroup?: boolean
   createdAt: string
   updatedAt?: string
 }

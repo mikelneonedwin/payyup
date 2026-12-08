@@ -12,6 +12,7 @@ interface FinanceContextValue {
   wishlist: WishlistItem[]
   updateSettings: (patch: Partial<Settings>) => void
   addBill: (item: Omit<BillItem, 'id' | 'createdAt'>) => void
+  createBillGroup: (name: string, kind: BillKind, memberIds: string[]) => void
   updateBill: (id: string, patch: Partial<Omit<BillItem, 'id' | 'createdAt'>>) => void
   removeBill: (id: string) => void
   clearBills: () => void
@@ -55,16 +56,86 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }))
     }
 
+    const createBillGroup = (name: string, kind: BillKind, memberIds: string[]) => {
+      const now = new Date().toISOString()
+      const groupId = createId()
+      const memberSet = new Set(memberIds)
+      setState((prev) => {
+        const anyIncluded = prev.bills.some((b) => memberSet.has(b.id) && b.included)
+        const group: BillItem = {
+          id: groupId,
+          name,
+          amount: 0,
+          kind,
+          included: anyIncluded,
+          isGroup: true,
+          createdAt: now,
+          updatedAt: now,
+        }
+        const firstIdx = prev.bills.findIndex((b) => memberSet.has(b.id))
+        const updated = prev.bills.map((b) =>
+          memberSet.has(b.id) ? { ...b, parentId: groupId, updatedAt: now } : b,
+        )
+        if (firstIdx >= 0) {
+          updated.splice(firstIdx, 0, group)
+        } else {
+          updated.unshift(group)
+        }
+        return { ...prev, bills: updated }
+      })
+    }
+
     const updateBill = (id: string, patch: Partial<Omit<BillItem, 'id' | 'createdAt'>>) => {
       const now = new Date().toISOString()
-      setState((prev) => ({
-        ...prev,
-        bills: prev.bills.map((b) => (b.id === id ? { ...b, ...patch, updatedAt: now } : b)),
-      }))
+      setState((prev) => {
+        const target = prev.bills.find((b) => b.id === id)
+        if (!target) return prev
+
+        let nextBills = prev.bills.map((b) => {
+          if (b.id === id) return { ...b, ...patch, updatedAt: now }
+          if (b.parentId === id) {
+            const childPatch: Partial<BillItem> = {}
+            if (patch.kind) {
+              childPatch.kind = patch.kind
+              childPatch.debtStatus = patch.kind === 'debt' ? (b.debtStatus ?? 'active') : undefined
+            }
+            if (target.isGroup && patch.included !== undefined) {
+              if (!(b.kind === 'debt' && b.debtStatus === 'deferred')) {
+                childPatch.included = patch.included
+              }
+            }
+            if (target.isGroup && patch.paid !== undefined) {
+              childPatch.paid = patch.paid
+            }
+            if (Object.keys(childPatch).length > 0) {
+              return { ...b, ...childPatch, updatedAt: now }
+            }
+          }
+          return b
+        })
+
+        const parentIdToSync = target.parentId ?? (patch.parentId !== undefined ? patch.parentId : undefined)
+        if (parentIdToSync) {
+          const siblings = nextBills.filter((b) => b.parentId === parentIdToSync)
+          if (siblings.length > 0) {
+            const anyIncluded = siblings.some((b) => b.included && !(b.kind === 'debt' && b.debtStatus === 'deferred'))
+            nextBills = nextBills.map((b) =>
+              b.id === parentIdToSync && b.isGroup ? { ...b, included: anyIncluded, updatedAt: now } : b,
+            )
+          }
+        }
+
+        return { ...prev, bills: nextBills }
+      })
     }
 
     const removeBill = (id: string) => {
-      setState((prev) => ({ ...prev, bills: prev.bills.filter((b) => b.id !== id) }))
+      setState((prev) => ({
+        ...prev,
+        bills: prev.bills
+          .filter((b) => b.id !== id)
+          .map((b) => (b.parentId === id ? { ...b, parentId: undefined } : b)),
+      }))
     }
 
     const clearBills = () => {
@@ -136,7 +207,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }
         return {
           ...prev,
-          bills: prev.bills.filter((b) => b.id !== id),
+          bills: prev.bills
+            .filter((b) => b.id !== id)
+            .map((b) => (b.parentId === id ? { ...b, parentId: undefined } : b)),
           wishlist: [newWish, ...prev.wishlist],
         }
       })
@@ -182,6 +255,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       wishlist: state.wishlist,
       updateSettings,
       addBill,
+      createBillGroup,
       updateBill,
       removeBill,
       clearBills,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRightLeft, CheckCircle2, ChevronDown, ChevronRight, Circle, GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
-import { Badge, Button, Card, CardHeader, Empty, PageHeader, Stat } from '../components/ui'
+import { ArrowRightLeft, CheckCircle2, ChevronDown, ChevronRight, Circle, CornerDownRight, GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Badge, Button, Card, CardHeader, Empty, Field, Input, PageHeader, Stat } from '../components/ui'
 import { BillFormModal } from '../components/BillFormModal'
 import { WishlistFormModal } from '../components/WishlistFormModal'
 import { formatMoney } from '../lib/format'
@@ -10,8 +10,22 @@ import { cn } from '../lib/cn'
 import type { BillItem, BillKind, WishlistItem } from '../types'
 
 const OPEN_GROUPS_KEY = 'payyup.dashboard.openGroups'
+const OPEN_LABELS_KEY = 'payyup.dashboard.openLabels'
 
 type GroupKey = BillKind | 'wishlist'
+
+function loadOpenLabels(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(OPEN_LABELS_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
+    )
+  } catch {
+    return {}
+  }
+}
 
 function loadOpenGroups(counts: Record<GroupKey, number>): Record<GroupKey, boolean> {
   const defaults: Record<GroupKey, boolean> = {
@@ -41,10 +55,12 @@ export function DashboardPage() {
     bills,
     wishlist,
     addBill,
+    createBillGroup,
     updateBill,
     removeBill,
     clearBills,
     reorderBills,
+    addWishlistItem,
     updateWishlistItem,
     removeWishlistItem,
     reorderWishlist,
@@ -65,6 +81,9 @@ export function DashboardPage() {
   const [editing, setEditing] = useState<BillItem | null>(null)
   const [editingWishlist, setEditingWishlist] = useState<WishlistItem | null>(null)
   const [addingBill, setAddingBill] = useState(false)
+  const [addingSubItemFor, setAddingSubItemFor] = useState<BillItem | null>(null)
+  const [groupPrompt, setGroupPrompt] = useState<{ dragId: string; targetId: string; kind: BillKind } | null>(null)
+  const [groupLabel, setGroupLabel] = useState('')
   const [confirmClear, setConfirmClear] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<GroupKey, boolean>>(() =>
     loadOpenGroups({
@@ -74,6 +93,7 @@ export function DashboardPage() {
       wishlist: wishlist.length,
     }),
   )
+  const [openLabels, setOpenLabels] = useState<Record<string, boolean>>(loadOpenLabels)
 
   useEffect(() => {
     try {
@@ -82,10 +102,41 @@ export function DashboardPage() {
       // Ignore storage errors
     }
   }, [openGroups])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(OPEN_LABELS_KEY, JSON.stringify(openLabels))
+    } catch {
+      // Ignore storage errors
+    }
+  }, [openLabels])
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragKind, setDragKind] = useState<'bill' | 'wishlist' | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
+  const [dragIndent, setDragIndent] = useState(false)
+  const nestHistoryRef = useRef<Array<{ billId: string; prevParentId: string | undefined }>>([])
   const menuRef = useRef<HTMLDivElement | null>(null)
+
+  const setBillParent = (billId: string, nextParentId: string | undefined) => {
+    const current = bills.find((b) => b.id === billId)
+    if (!current || current.parentId === nextParentId) return
+    nestHistoryRef.current.push({ billId, prevParentId: current.parentId })
+    updateBill(billId, { parentId: nextParentId })
+  }
+
+  useEffect(() => {
+    const onUndo = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      const last = nestHistoryRef.current.pop()
+      if (!last) return
+      e.preventDefault()
+      updateBill(last.billId, { parentId: last.prevParentId })
+    }
+    document.addEventListener('keydown', onUndo)
+    return () => document.removeEventListener('keydown', onUndo)
+  }, [updateBill])
 
   useEffect(() => {
     if (!menuFor) return
@@ -180,6 +231,22 @@ export function DashboardPage() {
                     <button
                       type="button"
                       onClick={() => setOpenGroups((prev) => ({ ...prev, [group.kind]: !prev[group.kind] }))}
+                      onDragOver={(e) => {
+                        if (dragId && dragKind === 'bill') e.preventDefault()
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        if (dragId && dragKind === 'bill') {
+                          const draggedBill = bills.find((b) => b.id === dragId)
+                          if (draggedBill?.parentId) {
+                            setBillParent(dragId, undefined)
+                          }
+                        }
+                        setDragId(null)
+                        setDragKind(null)
+                        setDragOverId(null)
+                        setDragIndent(false)
+                      }}
                       aria-expanded={isOpen}
                       className="flex w-full items-center justify-between gap-3 bg-[var(--bg-subtle)] px-5 py-3 text-left transition-colors hover:bg-[var(--bg-muted)]"
                     >
@@ -206,15 +273,35 @@ export function DashboardPage() {
                         </div>
                       ) : (
                         <div className="divide-y divide-[var(--border-subtle)]">
-                          {group.items.map((bill) => {
-                            const planned = isBillPlanned(bill)
+                          {(() => {
+                            const topLevel = group.items.filter((b) => !b.parentId || !group.items.some((p) => p.id === b.parentId))
+                            const orderedWithChildren = topLevel.flatMap((parent, idx) => {
+                              const children = group.items.filter((b) => b.parentId === parent.id)
+                              const prevParent = idx > 0 ? topLevel[idx - 1] : null
+                              const labelOpen = openLabels[parent.id] !== false
+                              return [
+                                { bill: parent, isChild: false, prevParent, children, labelOpen },
+                                ...(labelOpen
+                                  ? children.map((child) => ({ bill: child, isChild: true, prevParent: null, children: [] as BillItem[], labelOpen: true }))
+                                  : []),
+                              ]
+                            })
+                            return orderedWithChildren.map(({ bill, isChild, prevParent, children, labelOpen }) => {
+                            const isGroup = Boolean(bill.isGroup) || (!isChild && children.length > 0)
+                            const plannedChildren = children.filter(isBillPlanned)
+                            const planned = isGroup ? plannedChildren.length > 0 : isBillPlanned(bill)
                             const deferred = bill.kind === 'debt' && bill.debtStatus === 'deferred'
+                            const displayAmount = isGroup
+                              ? plannedChildren.reduce((sum, c) => sum + (c.amount || 0), 0)
+                              : (bill.amount || 0)
                             return (
                               <div
                                 key={bill.id}
                                 className={cn(
                                   'group relative flex items-center gap-3 px-5 py-4 transition-colors',
-                                  dragOverId === bill.id && dragId !== bill.id && 'bg-[var(--bg-subtle)]',
+                                  isChild && 'pl-12 bg-[var(--bg-subtle)]/35',
+                                  dragOverId === bill.id && dragId !== bill.id && !dragIndent && 'bg-[var(--bg-subtle)]',
+                                  dragOverId === bill.id && dragId !== bill.id && dragIndent && 'pl-12 border-l-2 border-[var(--text)] bg-[var(--bg-subtle)]',
                                   dragId === bill.id && 'opacity-50',
                                 )}
                                 onContextMenu={(e) => {
@@ -223,14 +310,48 @@ export function DashboardPage() {
                                 }}
                                 onDragOver={(e) => {
                                   e.preventDefault()
-                                  if (dragId && dragKind === 'bill') setDragOverId(bill.id)
+                                  if (dragId && dragKind === 'bill') {
+                                    setDragOverId(bill.id)
+                                    const rect = e.currentTarget.getBoundingClientRect()
+                                    setDragIndent(e.clientX - rect.left > 64)
+                                  }
                                 }}
                                 onDrop={(e) => {
                                   e.preventDefault()
-                                  if (dragId && dragKind === 'bill') reorderBills(dragId, bill.id)
+                                  if (dragId && dragKind === 'bill') {
+                                    const draggedBill = bills.find((b) => b.id === dragId)
+                                    const sameGroup =
+                                      Boolean(draggedBill?.parentId) &&
+                                      (bill.id === draggedBill?.parentId || bill.parentId === draggedBill?.parentId)
+
+                                    if (draggedBill?.parentId && (!sameGroup || dragIndent)) {
+                                      if (dragIndent && !sameGroup && (bill.isGroup || bill.parentId)) {
+                                        setBillParent(dragId, bill.isGroup ? bill.id : bill.parentId)
+                                      } else {
+                                        setBillParent(dragId, undefined)
+                                      }
+                                      if (dragId !== bill.id) reorderBills(dragId, bill.id)
+                                    } else if (dragId !== bill.id) {
+                                      if (dragIndent && !draggedBill?.isGroup) {
+                                        if (bill.isGroup || bill.parentId) {
+                                          const targetParentId = bill.isGroup ? bill.id : bill.parentId
+                                          setBillParent(dragId, targetParentId)
+                                          bills
+                                            .filter((b) => b.parentId === dragId)
+                                            .forEach((c) => setBillParent(c.id, undefined))
+                                        } else {
+                                          setGroupPrompt({ dragId, targetId: bill.id, kind: bill.kind })
+                                          setGroupLabel('')
+                                        }
+                                      } else {
+                                        reorderBills(dragId, bill.id)
+                                      }
+                                    }
+                                  }
                                   setDragId(null)
                                   setDragKind(null)
                                   setDragOverId(null)
+                                  setDragIndent(false)
                                 }}
                               >
                                 <button
@@ -246,6 +367,7 @@ export function DashboardPage() {
                                     setDragId(null)
                                     setDragKind(null)
                                     setDragOverId(null)
+                                    setDragIndent(false)
                                   }}
                                   className="shrink-0 cursor-grab rounded p-1 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-muted)] active:cursor-grabbing"
                                   aria-label={`Drag to reorder ${bill.name}`}
@@ -282,7 +404,19 @@ export function DashboardPage() {
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-2">
+                                    {isGroup && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setOpenLabels((prev) => ({ ...prev, [bill.id]: !(prev[bill.id] !== false) }))}
+                                        className="rounded p-0.5 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                        aria-label={labelOpen ? `Collapse ${bill.name}` : `Expand ${bill.name}`}
+                                        aria-expanded={labelOpen}
+                                      >
+                                        {labelOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                                      </button>
+                                    )}
                                     <span className={cn('text-sm font-medium', !planned && 'text-[var(--text-muted)]', bill.paid && 'text-[var(--text-muted)]')}>{bill.name}</span>
+                                    {isGroup && <Badge tone="muted">{children.length} items</Badge>}
                                     {deferred && <Badge tone="muted">Deferred</Badge>}
                                     {bill.paid && <Badge tone="good">Paid</Badge>}
                                   </div>
@@ -290,7 +424,7 @@ export function DashboardPage() {
                                 </div>
 
                                 <div className={cn('shrink-0 text-sm font-medium tabular-nums', !planned && 'text-[var(--text-faint)]')}>
-                                  {formatMoney(bill.amount || 0, sym)}
+                                  {formatMoney(displayAmount, sym)}
                                 </div>
 
                                 <div className="relative shrink-0" ref={menuFor === bill.id ? menuRef : undefined}>
@@ -327,6 +461,42 @@ export function DashboardPage() {
                                         {bill.paid ? <Circle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                                         {bill.paid ? 'Mark as unpaid' : 'Mark as paid'}
                                       </button>
+                                      {!isChild && (
+                                        <button
+                                          type="button"
+                                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                          onClick={() => {
+                                            setAddingSubItemFor(bill)
+                                            setMenuFor(null)
+                                          }}
+                                        >
+                                          <CornerDownRight className="h-3.5 w-3.5" /> Add sub-item
+                                        </button>
+                                      )}
+                                      {!isChild && prevParent && (
+                                        <button
+                                          type="button"
+                                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                          onClick={() => {
+                                            setBillParent(bill.id, prevParent.id)
+                                            setMenuFor(null)
+                                          }}
+                                        >
+                                          <CornerDownRight className="h-3.5 w-3.5" /> Nest under {prevParent.name}
+                                        </button>
+                                      )}
+                                      {isChild && (
+                                        <button
+                                          type="button"
+                                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                          onClick={() => {
+                                            setBillParent(bill.id, undefined)
+                                            setMenuFor(null)
+                                          }}
+                                        >
+                                          <CornerDownRight className="h-3.5 w-3.5" /> Un-nest
+                                        </button>
+                                      )}
                                       <div className="my-1 h-px bg-[var(--border-subtle)]" />
                                       <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
                                         Move to
@@ -367,16 +537,18 @@ export function DashboardPage() {
                                           <ArrowRightLeft className="h-3.5 w-3.5" /> Debt
                                         </button>
                                       )}
-                                      <button
-                                        type="button"
-                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                        onClick={() => {
-                                          moveBillToWishlist(bill.id)
-                                          setMenuFor(null)
-                                        }}
-                                      >
-                                        <ArrowRightLeft className="h-3.5 w-3.5" /> Wishlist
-                                      </button>
+                                      {!isGroup && (
+                                        <button
+                                          type="button"
+                                          className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                          onClick={() => {
+                                            moveBillToWishlist(bill.id)
+                                            setMenuFor(null)
+                                          }}
+                                        >
+                                          <ArrowRightLeft className="h-3.5 w-3.5" /> Wishlist
+                                        </button>
+                                      )}
                                       <div className="my-1 h-px bg-[var(--border-subtle)]" />
                                       <button
                                         type="button"
@@ -393,7 +565,8 @@ export function DashboardPage() {
                                 </div>
                               </div>
                             )
-                          })}
+                          })
+                          })()}
                         </div>
                       )
                     )}
@@ -669,15 +842,69 @@ export function DashboardPage() {
           }}
         />
       )}
+      {addingSubItemFor && (
+        <BillFormModal
+          defaultKind={addingSubItemFor.kind}
+          parentId={addingSubItemFor.id}
+          groups={bills}
+          currencySymbol={sym}
+          onClose={() => setAddingSubItemFor(null)}
+          onSave={(payload) => {
+            addBill(payload)
+            setAddingSubItemFor(null)
+          }}
+        />
+      )}
       {addingBill && (
         <BillFormModal
+          groups={bills}
           currencySymbol={sym}
+          currencyCode={settings.currency || 'NGN'}
           onClose={() => setAddingBill(false)}
           onSave={(payload) => {
             addBill(payload)
             setAddingBill(false)
           }}
+          onSaveWishlist={(payload) => {
+            addWishlistItem(payload)
+            setAddingBill(false)
+          }}
         />
+      )}
+      {groupPrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm" onClick={() => setGroupPrompt(null)}>
+          <div className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--bg)] shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="border-b border-[var(--border-subtle)] px-5 py-4">
+              <h2 className="text-sm font-medium">Name this group</h2>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">Both items will be nested under this label.</p>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const label = groupLabel.trim()
+                if (!label) return
+                createBillGroup(label, groupPrompt.kind, [groupPrompt.targetId, groupPrompt.dragId])
+                setGroupPrompt(null)
+                setGroupLabel('')
+              }}
+              className="space-y-4 px-5 py-4"
+            >
+              <Field label="Group label">
+                <Input
+                  value={groupLabel}
+                  onChange={(e) => setGroupLabel(e.target.value)}
+                  placeholder="e.g. Utilities"
+                  autoFocus
+                  required
+                />
+              </Field>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setGroupPrompt(null)}>Cancel</Button>
+                <Button type="submit">Create group</Button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   )
