@@ -4,7 +4,7 @@ import { Badge, Button, Card, CardHeader, Empty, Field, Input, PageHeader, Stat 
 import { BillFormModal } from '../components/BillFormModal'
 import { WishlistFormModal } from '../components/WishlistFormModal'
 import { formatMoney } from '../lib/format'
-import { isBillPlanned, plannedBillsTotal, plannedByKind, plannedWishlistTotalNgn, savingsAmount, wishlistPlannedAmountNgn } from '../lib/calc'
+import { isBillPlanned, isWishlistPlanned, plannedBillsTotal, plannedByKind, plannedWishlistTotalNgn, savingsAmount, wishlistPlannedAmountNgn } from '../lib/calc'
 import { useFinance } from '../store/finance'
 import { cn } from '../lib/cn'
 import type { BillItem, BillKind, WishlistItem } from '../types'
@@ -76,7 +76,7 @@ export function DashboardPage() {
   const plannedWishlist = plannedWishlistTotalNgn(wishlist)
   const byKind = plannedByKind(bills)
   const left = income - savings - plannedTotal - plannedWishlist
-  const plannedBills = bills.filter(isBillPlanned)
+  const plannedBills = bills.filter((bill) => isBillPlanned(bill, bills))
   const deferredDebts = bills.filter((b) => b.kind === 'debt' && b.debtStatus === 'deferred')
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [editing, setEditing] = useState<BillItem | null>(null)
@@ -167,7 +167,7 @@ export function DashboardPage() {
             detail={settings.savingsType === 'percent' ? `${settings.savingsValue}% of income` : 'Fixed savings target'}
           />
         )}
-        <Stat label="Planned out" value={formatMoney(plannedTotal + plannedWishlist, sym)} detail={`${plannedBills.length + wishlist.filter((w) => w.included && !w.acquired).length} item${plannedBills.length + wishlist.filter((w) => w.included && !w.acquired).length === 1 ? '' : 's'} in plan`} tone="warn" />
+        <Stat label="Planned out" value={formatMoney(plannedTotal + plannedWishlist, sym)} detail={`${plannedBills.length + wishlist.filter((w) => isWishlistPlanned(w, wishlist)).length} item${plannedBills.length + wishlist.filter((w) => isWishlistPlanned(w, wishlist)).length === 1 ? '' : 's'} in plan`} tone="warn" />
         <Stat
           label="Left for you"
           value={formatMoney(left, sym)}
@@ -280,11 +280,11 @@ export function DashboardPage() {
                             })
                             return orderedWithChildren.map(({ bill, isChild, prevParent, children, labelOpen }) => {
                             const isGroup = Boolean(bill.isGroup) || (!isChild && children.length > 0)
-                            const plannedChildren = children.filter(isBillPlanned)
-                            const planned = isGroup ? plannedChildren.length > 0 : isBillPlanned(bill)
+                            const includedChildren = children.filter((c) => c.included && !(c.kind === 'debt' && c.debtStatus === 'deferred'))
                             const deferred = bill.kind === 'debt' && bill.debtStatus === 'deferred'
+                            const planned = isGroup ? bill.included : (bill.included && !deferred)
                             const displayAmount = isGroup
-                              ? plannedChildren.reduce((sum, c) => sum + (c.amount || 0), 0)
+                              ? includedChildren.reduce((sum, c) => sum + (c.amount || 0), 0)
                               : (bill.amount || 0)
                             return (
                               <div
@@ -415,7 +415,7 @@ export function DashboardPage() {
                                   {bill.note && <div className="mt-0.5 text-xs text-[var(--text-faint)]">{bill.note}</div>}
                                 </div>
 
-                                <div className={cn('shrink-0 text-sm font-medium tabular-nums', !planned && 'text-[var(--text-faint)]')}>
+                                <div className={cn('shrink-0 text-sm font-medium tabular-nums', (isGroup ? includedChildren.length === 0 : !planned) && 'text-[var(--text-faint)]')}>
                                   {formatMoney(displayAmount, sym)}
                                 </div>
 
@@ -625,10 +625,10 @@ export function DashboardPage() {
                         })
                         return orderedWithChildren.map(({ item, isChild, prevParent, children, labelOpen }) => {
                           const isGroup = Boolean(item.isGroup) || (!isChild && children.length > 0)
-                          const plannedChildren = children.filter((c) => c.included && !c.acquired)
-                          const planned = isGroup ? plannedChildren.length > 0 : (item.included && !item.acquired)
+                          const includedChildren = children.filter((c) => c.included && !c.acquired)
+                          const planned = isGroup ? item.included : (item.included && !item.acquired)
                           const amountNgn = isGroup
-                            ? plannedChildren.reduce((sum, c) => sum + wishlistPlannedAmountNgn(c), 0)
+                            ? includedChildren.reduce((sum, c) => sum + wishlistPlannedAmountNgn(c), 0)
                             : wishlistPlannedAmountNgn(item)
                           return (
                             <div
@@ -754,7 +754,7 @@ export function DashboardPage() {
                                 {item.note && <div className="mt-0.5 text-xs text-[var(--text-faint)]">{item.note}</div>}
                               </div>
 
-                              <div className={cn('shrink-0 text-sm font-medium tabular-nums', !planned && 'text-[var(--text-faint)]')}>
+                              <div className={cn('shrink-0 text-sm font-medium tabular-nums', (isGroup ? includedChildren.length === 0 : !planned) && 'text-[var(--text-faint)]')}>
                                 {amountNgn > 0 ? formatMoney(amountNgn, sym) : (!isGroup && item.currency !== 'NGN') ? `${item.currency} ${item.amount}` : formatMoney(item.amount, sym)}
                               </div>
 
