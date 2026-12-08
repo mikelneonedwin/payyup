@@ -3,20 +3,23 @@ import { X } from 'lucide-react'
 import { Button, Field, Input, Select } from './ui'
 import { AmountInput } from './AmountInput'
 import { formatAmountInput, parseAmountInput } from '../lib/format'
-import type { BillItem, BillKind, DebtStatus } from '../types'
+import type { BillItem, BillKind, CurrencyCode, DebtStatus, WishlistItem } from '../types'
+
+type ItemKind = BillKind | 'wishlist'
 
 type FormState = {
   name: string
   amount: string
-  kind: BillKind
+  kind: ItemKind
   debtStatus: DebtStatus
   note: string
   included: boolean
+  parentId: string
 }
 
-function toForm(bill?: BillItem | null): FormState {
+function toForm(bill?: BillItem | null, defaultKind?: BillKind, parentId?: string): FormState {
   if (!bill) {
-    return { name: '', amount: '', kind: 'one-off', debtStatus: 'active', note: '', included: true }
+    return { name: '', amount: '', kind: defaultKind ?? 'one-off', debtStatus: 'active', note: '', included: true, parentId: parentId ?? '' }
   }
   return {
     name: bill.name,
@@ -25,34 +28,60 @@ function toForm(bill?: BillItem | null): FormState {
     debtStatus: bill.debtStatus ?? 'active',
     note: bill.note ?? '',
     included: bill.included,
+    parentId: bill.parentId ?? '',
   }
 }
 
 export function BillFormModal({
   bill,
+  defaultKind,
+  parentId,
+  groups = [],
   currencySymbol,
+  currencyCode = 'NGN',
   onClose,
   onSave,
+  onSaveWishlist,
 }: {
   bill?: BillItem | null
+  defaultKind?: BillKind
+  parentId?: string
+  groups?: BillItem[]
   currencySymbol: string
+  currencyCode?: CurrencyCode
   onClose: () => void
   onSave: (payload: Omit<BillItem, 'id' | 'createdAt'>) => void
+  onSaveWishlist?: (payload: Omit<WishlistItem, 'id' | 'createdAt'>) => void
 }) {
-  const [form, setForm] = useState<FormState>(() => toForm(bill))
+  const [form, setForm] = useState<FormState>(() => toForm(bill, defaultKind, parentId))
+  const availableGroups = groups.filter((g) => g.isGroup && g.kind === form.kind)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const name = form.name.trim()
     if (!name) return
     const amount = parseAmountInput(form.amount)
+    if (form.kind === 'wishlist' && onSaveWishlist) {
+      onSaveWishlist({
+        name,
+        priceType: 'fixed',
+        amount,
+        currency: currencyCode,
+        note: form.note.trim() || undefined,
+        acquired: false,
+        included: form.included,
+      })
+      return
+    }
     onSave({
       name,
-      amount,
-      kind: form.kind,
+      amount: bill?.isGroup ? 0 : amount,
+      kind: form.kind === 'wishlist' ? 'one-off' : form.kind,
       debtStatus: form.kind === 'debt' ? form.debtStatus : undefined,
       note: form.note.trim() || undefined,
       included: form.kind === 'debt' && form.debtStatus === 'deferred' ? false : form.included,
+      parentId: bill ? bill.parentId : form.parentId || undefined,
+      isGroup: bill?.isGroup,
     })
   }
 
@@ -72,15 +101,18 @@ export function BillFormModal({
           <Field label="Name">
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Square One workspace" required />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Amount" hint={`In ${currencySymbol}`}>
-              <AmountInput value={form.amount} onValueChange={(amount) => setForm({ ...form, amount })} placeholder="0" />
-            </Field>
+          <div className={bill?.isGroup ? '' : 'grid gap-4 sm:grid-cols-2'}>
+            {!bill?.isGroup && (
+              <Field label="Amount" hint={`In ${currencySymbol}`}>
+                <AmountInput value={form.amount} onValueChange={(amount) => setForm({ ...form, amount })} placeholder="0" />
+              </Field>
+            )}
             <Field label="Type">
-              <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as BillKind })}>
+              <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ItemKind })}>
                 <option value="one-off">One-off</option>
                 <option value="recurring">Recurring</option>
                 <option value="debt">Debt / loan</option>
+                {!bill && onSaveWishlist && <option value="wishlist">Wishlist</option>}
               </Select>
             </Field>
           </div>
@@ -89,6 +121,16 @@ export function BillFormModal({
               <Select value={form.debtStatus} onChange={(e) => setForm({ ...form, debtStatus: e.target.value as DebtStatus })}>
                 <option value="active">Active, I want to clear it</option>
                 <option value="deferred">Deferred, not pressured now</option>
+              </Select>
+            </Field>
+          )}
+          {!bill && form.kind !== 'wishlist' && availableGroups.length > 0 && (
+            <Field label="Group label" hint="Optional">
+              <Select value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
+                <option value="">None (top-level)</option>
+                {availableGroups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
               </Select>
             </Field>
           )}

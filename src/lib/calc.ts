@@ -8,6 +8,7 @@ export function savingsAmount(state: FinanceState): number {
 }
 
 export function isBillPlanned(bill: BillItem): boolean {
+  if (bill.isGroup) return false
   if (!bill.included) return false
   if (bill.kind === 'debt' && bill.debtStatus === 'deferred') return false
   return true
