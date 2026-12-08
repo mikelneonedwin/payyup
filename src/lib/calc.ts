@@ -7,19 +7,23 @@ export function savingsAmount(state: FinanceState): number {
   return savingsValue
 }
 
-export function isBillPlanned(bill: BillItem): boolean {
+export function isBillPlanned(bill: BillItem, bills?: readonly BillItem[]): boolean {
   if (bill.isGroup) return false
   if (!bill.included) return false
   if (bill.kind === 'debt' && bill.debtStatus === 'deferred') return false
+  if (bill.parentId && bills) {
+    const parent = bills.find((b) => b.id === bill.parentId)
+    if (parent?.isGroup && !parent.included) return false
+  }
   return true
 }
 
 export function plannedBillsTotal(bills: BillItem[]): number {
-  return bills.filter(isBillPlanned).reduce((sum, b) => sum + (Number(b.amount) || 0), 0)
+  return bills.filter((bill) => isBillPlanned(bill, bills)).reduce((sum, b) => sum + (Number(b.amount) || 0), 0)
 }
 
 export function plannedByKind(bills: BillItem[]) {
-  const planned = bills.filter(isBillPlanned)
+  const planned = bills.filter((bill) => isBillPlanned(bill, bills))
   return {
     recurring: planned.filter((b) => b.kind === 'recurring').reduce((s, b) => s + (b.amount || 0), 0),
     oneOff: planned.filter((b) => b.kind === 'one-off').reduce((s, b) => s + (b.amount || 0), 0),
@@ -47,8 +51,18 @@ export function wishlistPlannedAmountNgn(item: WishlistItem): number {
   return est.max
 }
 
+export function isWishlistPlanned(item: WishlistItem, wishlist?: readonly WishlistItem[]): boolean {
+  if (item.isGroup) return false
+  if (!item.included || item.acquired) return false
+  if (item.parentId && wishlist) {
+    const parent = wishlist.find((w) => w.id === item.parentId)
+    if (parent?.isGroup && !parent.included) return false
+  }
+  return true
+}
+
 export function plannedWishlistTotalNgn(wishlist: WishlistItem[]): number {
   return wishlist
-    .filter((item) => item.included && !item.acquired)
+    .filter((item) => isWishlistPlanned(item, wishlist))
     .reduce((sum, item) => sum + wishlistPlannedAmountNgn(item), 0)
 }

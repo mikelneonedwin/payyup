@@ -92,18 +92,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const target = prev.bills.find((b) => b.id === id)
         if (!target) return prev
 
-        let nextBills = prev.bills.map((b) => {
+        const nextBills = prev.bills.map((b) => {
           if (b.id === id) return { ...b, ...patch, updatedAt: now }
           if (b.parentId === id) {
             const childPatch: Partial<BillItem> = {}
             if (patch.kind) {
               childPatch.kind = patch.kind
               childPatch.debtStatus = patch.kind === 'debt' ? (b.debtStatus ?? 'active') : undefined
-            }
-            if (target.isGroup && patch.included !== undefined) {
-              if (!(b.kind === 'debt' && b.debtStatus === 'deferred')) {
-                childPatch.included = patch.included
-              }
             }
             if (target.isGroup && patch.paid !== undefined) {
               childPatch.paid = patch.paid
@@ -114,17 +109,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           }
           return b
         })
-
-        const parentIdToSync = target.parentId ?? (patch.parentId !== undefined ? patch.parentId : undefined)
-        if (parentIdToSync) {
-          const siblings = nextBills.filter((b) => b.parentId === parentIdToSync)
-          if (siblings.length > 0) {
-            const anyIncluded = siblings.some((b) => b.included && !(b.kind === 'debt' && b.debtStatus === 'deferred'))
-            nextBills = nextBills.map((b) =>
-              b.id === parentIdToSync && b.isGroup ? { ...b, included: anyIncluded, updatedAt: now } : b,
-            )
-          }
-        }
 
         return { ...prev, bills: nextBills }
       })
@@ -201,15 +185,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const target = prev.wishlist.find((w) => w.id === id)
         if (!target) return prev
 
-        let nextWishlist = prev.wishlist.map((w) => {
+        const nextWishlist = prev.wishlist.map((w) => {
           if (w.id === id) return { ...w, ...patch, updatedAt: now }
           if (w.parentId === id) {
             const childPatch: Partial<WishlistItem> = {}
-            if (target.isGroup && patch.included !== undefined) {
-              if (!w.acquired) {
-                childPatch.included = patch.included
-              }
-            }
             if (target.isGroup && patch.acquired !== undefined) {
               childPatch.acquired = patch.acquired
             }
@@ -219,17 +198,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           }
           return w
         })
-
-        const parentIdToSync = target.parentId ?? (patch.parentId !== undefined ? patch.parentId : undefined)
-        if (parentIdToSync) {
-          const siblings = nextWishlist.filter((w) => w.parentId === parentIdToSync)
-          if (siblings.length > 0) {
-            const anyIncluded = siblings.some((w) => w.included && !w.acquired)
-            nextWishlist = nextWishlist.map((w) =>
-              w.id === parentIdToSync && w.isGroup ? { ...w, included: anyIncluded, updatedAt: now } : w,
-            )
-          }
-        }
 
         return { ...prev, wishlist: nextWishlist }
       })
