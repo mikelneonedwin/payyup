@@ -412,6 +412,11 @@ export function DashboardPage() {
                                     {deferred && <Badge tone="muted">Deferred</Badge>}
                                     {bill.paid && <Badge tone="good">Paid</Badge>}
                                   </div>
+                                  {isGroup && children.length > 0 && (
+                                    <div className="mt-0.5 text-xs text-[var(--text-faint)]">
+                                      All items: {formatMoney(children.reduce((sum, c) => sum + (c.amount || 0), 0), sym)}
+                                    </div>
+                                  )}
                                   {bill.note && <div className="mt-0.5 text-xs text-[var(--text-faint)]">{bill.note}</div>}
                                 </div>
 
@@ -628,7 +633,7 @@ export function DashboardPage() {
                           const includedChildren = children.filter((c) => c.included && !c.acquired)
                           const planned = isGroup ? item.included : (item.included && !item.acquired)
                           const amountNgn = isGroup
-                            ? includedChildren.reduce((sum, c) => sum + wishlistPlannedAmountNgn(c), 0)
+                            ? includedChildren.reduce((sum, c) => sum + (wishlistPlannedAmountNgn(c) || c.amount || 0), 0)
                             : wishlistPlannedAmountNgn(item)
                           return (
                             <div
@@ -751,6 +756,11 @@ export function DashboardPage() {
                                   {item.acquired && <Badge tone="good">Acquired</Badge>}
                                   {!isGroup && item.currency !== 'NGN' && <Badge tone="muted">{item.currency}</Badge>}
                                 </div>
+                                {isGroup && children.length > 0 && (
+                                  <div className="mt-0.5 text-xs text-[var(--text-faint)]">
+                                    All items: {formatMoney(children.reduce((sum, c) => sum + (wishlistPlannedAmountNgn(c) || c.amount || 0), 0), sym)}
+                                  </div>
+                                )}
                                 {item.note && <div className="mt-0.5 text-xs text-[var(--text-faint)]">{item.note}</div>}
                               </div>
 
