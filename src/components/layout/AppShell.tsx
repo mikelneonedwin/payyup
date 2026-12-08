@@ -7,7 +7,6 @@ import {
   Moon,
   Settings2,
   Sun,
-  Wallet,
 } from 'lucide-react'
 import { useTheme } from '../../store/theme'
 import { useFinance } from '../../store/finance'
