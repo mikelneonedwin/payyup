@@ -37,6 +37,7 @@ export function BillFormModal({
   defaultKind,
   parentId,
   groups = [],
+  wishlistGroups = [],
   currencySymbol,
   currencyCode = 'NGN',
   onClose,
@@ -47,6 +48,7 @@ export function BillFormModal({
   defaultKind?: BillKind
   parentId?: string
   groups?: BillItem[]
+  wishlistGroups?: WishlistItem[]
   currencySymbol: string
   currencyCode?: CurrencyCode
   onClose: () => void
@@ -54,7 +56,9 @@ export function BillFormModal({
   onSaveWishlist?: (payload: Omit<WishlistItem, 'id' | 'createdAt'>) => void
 }) {
   const [form, setForm] = useState<FormState>(() => toForm(bill, defaultKind, parentId))
-  const availableGroups = groups.filter((g) => g.isGroup && g.kind === form.kind)
+  const availableGroups = form.kind === 'wishlist'
+    ? wishlistGroups.filter((g) => g.isGroup)
+    : groups.filter((g) => g.isGroup && g.kind === form.kind)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -70,6 +74,7 @@ export function BillFormModal({
         note: form.note.trim() || undefined,
         acquired: false,
         included: form.included,
+        parentId: form.parentId || undefined,
       })
       return
     }
@@ -108,7 +113,7 @@ export function BillFormModal({
               </Field>
             )}
             <Field label="Type">
-              <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ItemKind })}>
+              <Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ItemKind, parentId: '' })}>
                 <option value="one-off">One-off</option>
                 <option value="recurring">Recurring</option>
                 <option value="debt">Debt / loan</option>
@@ -124,7 +129,7 @@ export function BillFormModal({
               </Select>
             </Field>
           )}
-          {!bill && form.kind !== 'wishlist' && availableGroups.length > 0 && (
+          {!bill && !parentId && availableGroups.length > 0 && (
             <Field label="Group label" hint="Optional">
               <Select value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
                 <option value="">None (top-level)</option>

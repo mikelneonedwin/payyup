@@ -18,6 +18,7 @@ interface FinanceContextValue {
   clearBills: () => void
   reorderBills: (fromId: string, toId: string) => void
   addWishlistItem: (item: Omit<WishlistItem, 'id' | 'createdAt'>) => void
+  createWishlistGroup: (name: string, memberIds: string[]) => void
   updateWishlistItem: (id: string, patch: Partial<Omit<WishlistItem, 'id' | 'createdAt'>>) => void
   removeWishlistItem: (id: string) => void
   reorderWishlist: (fromId: string, toId: string) => void
@@ -163,16 +164,84 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }))
     }
 
+    const createWishlistGroup = (name: string, memberIds: string[]) => {
+      const now = new Date().toISOString()
+      const groupId = createId()
+      const memberSet = new Set(memberIds)
+      setState((prev) => {
+        const anyIncluded = prev.wishlist.some((w) => memberSet.has(w.id) && w.included)
+        const group: WishlistItem = {
+          id: groupId,
+          name,
+          priceType: 'fixed',
+          amount: 0,
+          currency: prev.settings.currency || 'NGN',
+          acquired: false,
+          included: anyIncluded,
+          isGroup: true,
+          createdAt: now,
+          updatedAt: now,
+        }
+        const firstIdx = prev.wishlist.findIndex((w) => memberSet.has(w.id))
+        const updated = prev.wishlist.map((w) =>
+          memberSet.has(w.id) ? { ...w, parentId: groupId, updatedAt: now } : w,
+        )
+        if (firstIdx >= 0) {
+          updated.splice(firstIdx, 0, group)
+        } else {
+          updated.unshift(group)
+        }
+        return { ...prev, wishlist: updated }
+      })
+    }
+
     const updateWishlistItem = (id: string, patch: Partial<Omit<WishlistItem, 'id' | 'createdAt'>>) => {
       const now = new Date().toISOString()
-      setState((prev) => ({
-        ...prev,
-        wishlist: prev.wishlist.map((w) => (w.id === id ? { ...w, ...patch, updatedAt: now } : w)),
-      }))
+      setState((prev) => {
+        const target = prev.wishlist.find((w) => w.id === id)
+        if (!target) return prev
+
+        let nextWishlist = prev.wishlist.map((w) => {
+          if (w.id === id) return { ...w, ...patch, updatedAt: now }
+          if (w.parentId === id) {
+            const childPatch: Partial<WishlistItem> = {}
+            if (target.isGroup && patch.included !== undefined) {
+              if (!w.acquired) {
+                childPatch.included = patch.included
+              }
+            }
+            if (target.isGroup && patch.acquired !== undefined) {
+              childPatch.acquired = patch.acquired
+            }
+            if (Object.keys(childPatch).length > 0) {
+              return { ...w, ...childPatch, updatedAt: now }
+            }
+          }
+          return w
+        })
+
+        const parentIdToSync = target.parentId ?? (patch.parentId !== undefined ? patch.parentId : undefined)
+        if (parentIdToSync) {
+          const siblings = nextWishlist.filter((w) => w.parentId === parentIdToSync)
+          if (siblings.length > 0) {
+            const anyIncluded = siblings.some((w) => w.included && !w.acquired)
+            nextWishlist = nextWishlist.map((w) =>
+              w.id === parentIdToSync && w.isGroup ? { ...w, included: anyIncluded, updatedAt: now } : w,
+            )
+          }
+        }
+
+        return { ...prev, wishlist: nextWishlist }
+      })
     }
 
     const removeWishlistItem = (id: string) => {
-      setState((prev) => ({ ...prev, wishlist: prev.wishlist.filter((w) => w.id !== id) }))
+      setState((prev) => ({
+        ...prev,
+        wishlist: prev.wishlist
+          .filter((w) => w.id !== id)
+          .map((w) => (w.parentId === id ? { ...w, parentId: undefined } : w)),
+      }))
     }
 
     const reorderWishlist = (fromId: string, toId: string) => {
@@ -193,24 +262,43 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setState((prev) => {
         const bill = prev.bills.find((b) => b.id === id)
         if (!bill) return prev
+        const children = prev.bills.filter((b) => b.parentId === id)
+        const newGroupId = createId()
+        const isGroup = bill.isGroup || children.length > 0
         const newWish: WishlistItem = {
-          id: createId(),
+          id: newGroupId,
           name: bill.name,
           priceType: 'fixed',
-          amount: bill.amount,
+          amount: isGroup ? 0 : bill.amount,
           currency: prev.settings.currency || 'NGN',
           note: bill.note,
           acquired: Boolean(bill.paid),
           included: bill.included,
+          isGroup: isGroup ? true : undefined,
+          parentId: undefined,
           createdAt: now,
           updatedAt: now,
         }
+        const movedChildren: WishlistItem[] = children.map((child) => ({
+          id: createId(),
+          name: child.name,
+          priceType: 'fixed',
+          amount: child.amount,
+          currency: prev.settings.currency || 'NGN',
+          note: child.note,
+          acquired: Boolean(child.paid),
+          included: child.included,
+          parentId: newGroupId,
+          createdAt: now,
+          updatedAt: now,
+        }))
+        const movedIds = new Set([id, ...children.map((c) => c.id)])
         return {
           ...prev,
           bills: prev.bills
-            .filter((b) => b.id !== id)
+            .filter((b) => !movedIds.has(b.id))
             .map((b) => (b.parentId === id ? { ...b, parentId: undefined } : b)),
-          wishlist: [newWish, ...prev.wishlist],
+          wishlist: [newWish, ...movedChildren, ...prev.wishlist],
         }
       })
     }
@@ -220,22 +308,42 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setState((prev) => {
         const item = prev.wishlist.find((w) => w.id === id)
         if (!item) return prev
+        const children = prev.wishlist.filter((w) => w.parentId === id)
+        const newGroupId = createId()
         const newBill: BillItem = {
-          id: createId(),
+          id: newGroupId,
           name: item.name,
-          amount: wishlistPlannedAmountNgn(item) || item.amount || 0,
+          amount: item.isGroup ? 0 : (wishlistPlannedAmountNgn(item) || item.amount || 0),
           kind,
           debtStatus: kind === 'debt' ? 'active' : undefined,
           note: item.note,
           included: item.included,
           paid: item.acquired,
+          isGroup: item.isGroup || children.length > 0 ? true : undefined,
+          parentId: undefined,
           createdAt: now,
           updatedAt: now,
         }
+        const movedChildren: BillItem[] = children.map((child) => ({
+          id: createId(),
+          name: child.name,
+          amount: wishlistPlannedAmountNgn(child) || child.amount || 0,
+          kind,
+          debtStatus: kind === 'debt' ? 'active' : undefined,
+          note: child.note,
+          included: child.included,
+          paid: child.acquired,
+          parentId: newGroupId,
+          createdAt: now,
+          updatedAt: now,
+        }))
+        const movedIds = new Set([id, ...children.map((c) => c.id)])
         return {
           ...prev,
-          wishlist: prev.wishlist.filter((w) => w.id !== id),
-          bills: [newBill, ...prev.bills],
+          wishlist: prev.wishlist
+            .filter((w) => !movedIds.has(w.id))
+            .map((w) => (w.parentId === id ? { ...w, parentId: undefined } : w)),
+          bills: [newBill, ...movedChildren, ...prev.bills],
         }
       })
     }
@@ -261,6 +369,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       clearBills,
       reorderBills,
       addWishlistItem,
+      createWishlistGroup,
       updateWishlistItem,
       removeWishlistItem,
       reorderWishlist,
