@@ -45,6 +45,10 @@ export interface WishlistItem {
   acquired: boolean
   /** Whether this item is included in dashboard allocation math. */
   included: boolean
+  /** Optional parent wishlist ID for nesting/grouping wishlist items. */
+  parentId?: string
+  /** True when this item is a group label whose cost is summed from its children. */
+  isGroup?: boolean
   createdAt: string
   updatedAt?: string
 }

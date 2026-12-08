@@ -15,9 +15,10 @@ type FormState = {
   estimateMaxNgn: string
   note: string
   included: boolean
+  parentId: string
 }
 
-function toForm(item?: WishlistItem | null): FormState {
+function toForm(item?: WishlistItem | null, parentId?: string): FormState {
   if (!item) {
     return {
       name: '',
@@ -29,6 +30,7 @@ function toForm(item?: WishlistItem | null): FormState {
       estimateMaxNgn: '',
       note: '',
       included: false,
+      parentId: parentId ?? '',
     }
   }
   return {
@@ -41,38 +43,47 @@ function toForm(item?: WishlistItem | null): FormState {
     estimateMaxNgn: item.estimateMaxNgn != null ? formatAmountInput(String(item.estimateMaxNgn)) : '',
     note: item.note ?? '',
     included: item.included,
+    parentId: item.parentId ?? '',
   }
 }
 
 export function WishlistFormModal({
   item,
+  parentId,
+  groups = [],
   onClose,
   onSave,
 }: {
   item?: WishlistItem | null
+  parentId?: string
+  groups?: WishlistItem[]
   onClose: () => void
   onSave: (payload: Omit<WishlistItem, 'id' | 'createdAt'>) => void
 }) {
-  const [form, setForm] = useState<FormState>(() => toForm(item))
+  const [form, setForm] = useState<FormState>(() => toForm(item, parentId))
+  const isGroup = Boolean(item?.isGroup)
+  const availableGroups = groups.filter((g) => g.isGroup && g.id !== item?.id)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const name = form.name.trim()
     if (!name) return
-    const amount = parseAmountInput(form.amount)
-    const amountMax = form.priceType === 'range' ? Math.max(amount, parseAmountInput(form.amountMax) || amount) : undefined
+    const amount = isGroup ? 0 : parseAmountInput(form.amount)
+    const amountMax = !isGroup && form.priceType === 'range' ? Math.max(amount, parseAmountInput(form.amountMax) || amount) : undefined
     const isForeign = form.currency !== 'NGN'
     onSave({
       name,
-      priceType: form.priceType,
+      priceType: isGroup ? 'fixed' : form.priceType,
       amount,
       amountMax,
       currency: form.currency,
-      estimateMinNgn: isForeign && form.estimateMinNgn ? parseAmountInput(form.estimateMinNgn) : undefined,
-      estimateMaxNgn: isForeign && form.estimateMaxNgn ? parseAmountInput(form.estimateMaxNgn) : undefined,
+      estimateMinNgn: !isGroup && isForeign && form.estimateMinNgn ? parseAmountInput(form.estimateMinNgn) : undefined,
+      estimateMaxNgn: !isGroup && isForeign && form.estimateMaxNgn ? parseAmountInput(form.estimateMaxNgn) : undefined,
       note: form.note.trim() || undefined,
       acquired: item?.acquired ?? false,
       included: item?.acquired ? false : form.included,
+      parentId: item ? item.parentId : (form.parentId || undefined),
+      isGroup: item?.isGroup,
     })
   }
 
@@ -81,8 +92,10 @@ export function WishlistFormModal({
       <div className="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--bg)] shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
           <div>
-            <h2 className="text-sm font-medium">{item ? 'Edit wish' : 'Add wish'}</h2>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">Fixed price or a range, in naira or another currency.</p>
+            <h2 className="text-sm font-medium">{item ? (isGroup ? 'Edit group' : 'Edit wish') : 'Add wish'}</h2>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {isGroup ? 'Update the name for this wishlist group.' : 'Fixed price or a range, in naira or another currency.'}
+            </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-2 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)]" aria-label="Close">
             <X className="h-4 w-4" />
@@ -90,43 +103,57 @@ export function WishlistFormModal({
         </div>
         <form onSubmit={submit} className="space-y-4 px-5 py-5">
           <Field label="Name">
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. AI subscription" required />
+            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={isGroup ? 'e.g. Gadgets' : 'e.g. AI subscription'} required />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Price type">
-              <Select value={form.priceType} onChange={(e) => setForm({ ...form, priceType: e.target.value as WishlistPriceType })}>
-                <option value="fixed">Fixed price</option>
-                <option value="range">Price range</option>
+          {!isGroup && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Price type">
+                  <Select value={form.priceType} onChange={(e) => setForm({ ...form, priceType: e.target.value as WishlistPriceType })}>
+                    <option value="fixed">Fixed price</option>
+                    <option value="range">Price range</option>
+                  </Select>
+                </Field>
+                <Field label="Currency">
+                  <Select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value as CurrencyCode })}>
+                    <option value="NGN">NGN (₦)</option>
+                    <option value="USD">USD ($)</option>
+                    <option value="GBP">GBP (£)</option>
+                    <option value="EUR">EUR (€)</option>
+                  </Select>
+                </Field>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={form.priceType === 'range' ? 'Min price' : 'Price'}>
+                  <AmountInput value={form.amount} onValueChange={(amount) => setForm({ ...form, amount })} placeholder="0" />
+                </Field>
+                {form.priceType === 'range' && (
+                  <Field label="Max price">
+                    <AmountInput value={form.amountMax} onValueChange={(amountMax) => setForm({ ...form, amountMax })} placeholder="0" />
+                  </Field>
+                )}
+              </div>
+              {form.currency !== 'NGN' && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Estimate min (₦)" hint="Optional naira estimate">
+                    <AmountInput value={form.estimateMinNgn} onValueChange={(estimateMinNgn) => setForm({ ...form, estimateMinNgn })} placeholder="15,000" />
+                  </Field>
+                  <Field label="Estimate max (₦)" hint="Optional naira estimate">
+                    <AmountInput value={form.estimateMaxNgn} onValueChange={(estimateMaxNgn) => setForm({ ...form, estimateMaxNgn })} placeholder="20,000" />
+                  </Field>
+                </div>
+              )}
+            </>
+          )}
+          {!item && !parentId && !isGroup && availableGroups.length > 0 && (
+            <Field label="Group label" hint="Optional">
+              <Select value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
+                <option value="">None (top-level)</option>
+                {availableGroups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
               </Select>
             </Field>
-            <Field label="Currency">
-              <Select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value as CurrencyCode })}>
-                <option value="NGN">NGN (₦)</option>
-                <option value="USD">USD ($)</option>
-                <option value="GBP">GBP (£)</option>
-                <option value="EUR">EUR (€)</option>
-              </Select>
-            </Field>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={form.priceType === 'range' ? 'Min price' : 'Price'}>
-              <AmountInput value={form.amount} onValueChange={(amount) => setForm({ ...form, amount })} placeholder="0" />
-            </Field>
-            {form.priceType === 'range' && (
-              <Field label="Max price">
-                <AmountInput value={form.amountMax} onValueChange={(amountMax) => setForm({ ...form, amountMax })} placeholder="0" />
-              </Field>
-            )}
-          </div>
-          {form.currency !== 'NGN' && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Estimate min (₦)" hint="Optional naira estimate">
-                <AmountInput value={form.estimateMinNgn} onValueChange={(estimateMinNgn) => setForm({ ...form, estimateMinNgn })} placeholder="15,000" />
-              </Field>
-              <Field label="Estimate max (₦)" hint="Optional naira estimate">
-                <AmountInput value={form.estimateMaxNgn} onValueChange={(estimateMaxNgn) => setForm({ ...form, estimateMaxNgn })} placeholder="20,000" />
-              </Field>
-            </div>
           )}
           <Field label="Note" hint="Optional">
             <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="e.g. $10 plan" />

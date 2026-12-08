@@ -61,6 +61,7 @@ export function DashboardPage() {
     clearBills,
     reorderBills,
     addWishlistItem,
+    createWishlistGroup,
     updateWishlistItem,
     removeWishlistItem,
     reorderWishlist,
@@ -82,7 +83,8 @@ export function DashboardPage() {
   const [editingWishlist, setEditingWishlist] = useState<WishlistItem | null>(null)
   const [addingBill, setAddingBill] = useState(false)
   const [addingSubItemFor, setAddingSubItemFor] = useState<BillItem | null>(null)
-  const [groupPrompt, setGroupPrompt] = useState<{ dragId: string; targetId: string; kind: BillKind } | null>(null)
+  const [addingSubItemForWishlist, setAddingSubItemForWishlist] = useState<WishlistItem | null>(null)
+  const [groupPrompt, setGroupPrompt] = useState<{ dragId: string; targetId: string; kind: BillKind | 'wishlist' } | null>(null)
   const [groupLabel, setGroupLabel] = useState('')
   const [confirmClear, setConfirmClear] = useState(false)
   const [openGroups, setOpenGroups] = useState<Record<GroupKey, boolean>>(() =>
@@ -114,29 +116,19 @@ export function DashboardPage() {
   const [dragKind, setDragKind] = useState<'bill' | 'wishlist' | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
   const [dragIndent, setDragIndent] = useState(false)
-  const nestHistoryRef = useRef<Array<{ billId: string; prevParentId: string | undefined }>>([])
   const menuRef = useRef<HTMLDivElement | null>(null)
 
   const setBillParent = (billId: string, nextParentId: string | undefined) => {
     const current = bills.find((b) => b.id === billId)
     if (!current || current.parentId === nextParentId) return
-    nestHistoryRef.current.push({ billId, prevParentId: current.parentId })
     updateBill(billId, { parentId: nextParentId })
   }
 
-  useEffect(() => {
-    const onUndo = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return
-      const tag = (e.target as HTMLElement | null)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      const last = nestHistoryRef.current.pop()
-      if (!last) return
-      e.preventDefault()
-      updateBill(last.billId, { parentId: last.prevParentId })
-    }
-    document.addEventListener('keydown', onUndo)
-    return () => document.removeEventListener('keydown', onUndo)
-  }, [updateBill])
+  const setWishlistParent = (itemId: string, nextParentId: string | undefined) => {
+    const current = wishlist.find((w) => w.id === itemId)
+    if (!current || current.parentId === nextParentId) return
+    updateWishlistItem(itemId, { parentId: nextParentId })
+  }
 
   useEffect(() => {
     if (!menuFor) return
@@ -537,18 +529,16 @@ export function DashboardPage() {
                                           <ArrowRightLeft className="h-3.5 w-3.5" /> Debt
                                         </button>
                                       )}
-                                      {!isGroup && (
-                                        <button
-                                          type="button"
-                                          className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                          onClick={() => {
-                                            moveBillToWishlist(bill.id)
-                                            setMenuFor(null)
-                                          }}
-                                        >
-                                          <ArrowRightLeft className="h-3.5 w-3.5" /> Wishlist
-                                        </button>
-                                      )}
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                        onClick={() => {
+                                          moveBillToWishlist(bill.id)
+                                          setMenuFor(null)
+                                        }}
+                                      >
+                                        <ArrowRightLeft className="h-3.5 w-3.5" /> Wishlist
+                                      </button>
                                       <div className="my-1 h-px bg-[var(--border-subtle)]" />
                                       <button
                                         type="button"
@@ -578,6 +568,22 @@ export function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setOpenGroups((prev) => ({ ...prev, wishlist: !prev.wishlist }))}
+                  onDragOver={(e) => {
+                    if (dragId && dragKind === 'wishlist') e.preventDefault()
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    if (dragId && dragKind === 'wishlist') {
+                      const draggedItem = wishlist.find((w) => w.id === dragId)
+                      if (draggedItem?.parentId) {
+                        setWishlistParent(dragId, undefined)
+                      }
+                    }
+                    setDragId(null)
+                    setDragKind(null)
+                    setDragOverId(null)
+                    setDragIndent(false)
+                  }}
                   aria-expanded={openGroups.wishlist}
                   className="flex w-full items-center justify-between gap-3 bg-[var(--bg-subtle)] px-5 py-3 text-left transition-colors hover:bg-[var(--bg-muted)]"
                 >
@@ -604,173 +610,276 @@ export function DashboardPage() {
                     </div>
                   ) : (
                     <div className="divide-y divide-[var(--border-subtle)]">
-                      {wishlist.map((item) => {
-                        const planned = item.included && !item.acquired
-                        const amountNgn = wishlistPlannedAmountNgn(item)
-                        return (
-                          <div
-                            key={item.id}
-                            className={cn(
-                              'group relative flex items-center gap-3 px-5 py-4 transition-colors',
-                              dragOverId === item.id && dragId !== item.id && 'bg-[var(--bg-subtle)]',
-                              dragId === item.id && 'opacity-50',
-                            )}
-                            onContextMenu={(e) => {
-                              e.preventDefault()
-                              setMenuFor(item.id)
-                            }}
-                            onDragOver={(e) => {
-                              e.preventDefault()
-                              if (dragId && dragKind === 'wishlist') setDragOverId(item.id)
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault()
-                              if (dragId && dragKind === 'wishlist') reorderWishlist(dragId, item.id)
-                              setDragId(null)
-                              setDragKind(null)
-                              setDragOverId(null)
-                            }}
-                          >
-                            <button
-                              type="button"
-                              draggable
-                              onDragStart={(e) => {
-                                setDragId(item.id)
-                                setDragKind('wishlist')
-                                e.dataTransfer.effectAllowed = 'move'
-                                e.dataTransfer.setData('text/plain', item.id)
+                      {(() => {
+                        const topLevel = wishlist.filter((w) => !w.parentId || !wishlist.some((p) => p.id === w.parentId))
+                        const orderedWithChildren = topLevel.flatMap((parent, idx) => {
+                          const children = wishlist.filter((w) => w.parentId === parent.id)
+                          const prevParent = idx > 0 ? topLevel[idx - 1] : null
+                          const labelOpen = openLabels[parent.id] !== false
+                          return [
+                            { item: parent, isChild: false, prevParent, children, labelOpen },
+                            ...(labelOpen
+                              ? children.map((child) => ({ item: child, isChild: true, prevParent: null, children: [] as WishlistItem[], labelOpen: true }))
+                              : []),
+                          ]
+                        })
+                        return orderedWithChildren.map(({ item, isChild, prevParent, children, labelOpen }) => {
+                          const isGroup = Boolean(item.isGroup) || (!isChild && children.length > 0)
+                          const plannedChildren = children.filter((c) => c.included && !c.acquired)
+                          const planned = isGroup ? plannedChildren.length > 0 : (item.included && !item.acquired)
+                          const amountNgn = isGroup
+                            ? plannedChildren.reduce((sum, c) => sum + wishlistPlannedAmountNgn(c), 0)
+                            : wishlistPlannedAmountNgn(item)
+                          return (
+                            <div
+                              key={item.id}
+                              className={cn(
+                                'group relative flex items-center gap-3 px-5 py-4 transition-colors',
+                                isChild && 'pl-12 bg-[var(--bg-subtle)]/35',
+                                dragOverId === item.id && dragId !== item.id && !dragIndent && 'bg-[var(--bg-subtle)]',
+                                dragOverId === item.id && dragId !== item.id && dragIndent && 'pl-12 border-l-2 border-[var(--text)] bg-[var(--bg-subtle)]',
+                                dragId === item.id && 'opacity-50',
+                              )}
+                              onContextMenu={(e) => {
+                                e.preventDefault()
+                                setMenuFor(item.id)
                               }}
-                              onDragEnd={() => {
+                              onDragOver={(e) => {
+                                e.preventDefault()
+                                if (dragId && dragKind === 'wishlist') {
+                                  setDragOverId(item.id)
+                                  const rect = e.currentTarget.getBoundingClientRect()
+                                  setDragIndent(e.clientX - rect.left > 64)
+                                }
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault()
+                                if (dragId && dragKind === 'wishlist') {
+                                  const draggedItem = wishlist.find((w) => w.id === dragId)
+                                  const sameGroup =
+                                    Boolean(draggedItem?.parentId) &&
+                                    (item.id === draggedItem?.parentId || item.parentId === draggedItem?.parentId)
+
+                                  if (draggedItem?.parentId && (!sameGroup || dragIndent)) {
+                                    if (dragIndent && !sameGroup && (item.isGroup || item.parentId)) {
+                                      setWishlistParent(dragId, item.isGroup ? item.id : item.parentId)
+                                    } else {
+                                      setWishlistParent(dragId, undefined)
+                                    }
+                                    if (dragId !== item.id) reorderWishlist(dragId, item.id)
+                                  } else if (dragId !== item.id) {
+                                    if (dragIndent && !draggedItem?.isGroup) {
+                                      if (item.isGroup || item.parentId) {
+                                        const targetParentId = item.isGroup ? item.id : item.parentId
+                                        setWishlistParent(dragId, targetParentId)
+                                        wishlist
+                                          .filter((w) => w.parentId === dragId)
+                                          .forEach((c) => setWishlistParent(c.id, undefined))
+                                      } else {
+                                        setGroupPrompt({ dragId, targetId: item.id, kind: 'wishlist' })
+                                        setGroupLabel('')
+                                      }
+                                    } else {
+                                      reorderWishlist(dragId, item.id)
+                                    }
+                                  }
+                                }
                                 setDragId(null)
                                 setDragKind(null)
                                 setDragOverId(null)
+                                setDragIndent(false)
                               }}
-                              className="shrink-0 cursor-grab rounded p-1 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-muted)] active:cursor-grabbing"
-                              aria-label={`Drag to reorder ${item.name}`}
-                              title="Drag to reorder"
                             >
-                              <GripVertical className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={planned}
-                              aria-label={`Include ${item.name} in plan`}
-                              onClick={() => updateWishlistItem(item.id, { included: !item.included })}
-                              disabled={item.acquired}
-                              className={cn(
-                                'inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors disabled:opacity-40',
-                                planned ? 'border-[var(--text)] bg-[var(--text)]' : 'border-[var(--border-input)] bg-[var(--bg-muted)]',
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  'block h-[18px] w-[18px] rounded-full shadow-sm transition-transform',
-                                  planned
-                                    ? 'translate-x-5 bg-[var(--bg)]'
-                                    : 'translate-x-0 bg-white ring-1 ring-black/15 dark:bg-neutral-300 dark:ring-0',
-                                )}
-                              />
-                            </button>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className={cn('text-sm font-medium', (!planned || item.acquired) && 'text-[var(--text-muted)]', item.acquired && 'line-through')}>{item.name}</span>
-                                {item.acquired && <Badge tone="good">Acquired</Badge>}
-                                {item.currency !== 'NGN' && <Badge tone="muted">{item.currency}</Badge>}
-                              </div>
-                              {item.note && <div className="mt-0.5 text-xs text-[var(--text-faint)]">{item.note}</div>}
-                            </div>
-
-                            <div className={cn('shrink-0 text-sm font-medium tabular-nums', !planned && 'text-[var(--text-faint)]')}>
-                              {amountNgn > 0 ? formatMoney(amountNgn, sym) : item.currency !== 'NGN' ? `${item.currency} ${item.amount}` : formatMoney(item.amount, sym)}
-                            </div>
-
-                            <div className="relative shrink-0" ref={menuFor === item.id ? menuRef : undefined}>
                               <button
                                 type="button"
-                                onClick={() => setMenuFor(menuFor === item.id ? null : item.id)}
-                                className="rounded-lg p-1.5 text-[var(--text-faint)] opacity-100 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
-                                aria-label={`Actions for ${item.name}`}
-                                aria-haspopup="menu"
-                                aria-expanded={menuFor === item.id}
+                                draggable
+                                onDragStart={(e) => {
+                                  setDragId(item.id)
+                                  setDragKind('wishlist')
+                                  e.dataTransfer.effectAllowed = 'move'
+                                  e.dataTransfer.setData('text/plain', item.id)
+                                }}
+                                onDragEnd={() => {
+                                  setDragId(null)
+                                  setDragKind(null)
+                                  setDragOverId(null)
+                                  setDragIndent(false)
+                                }}
+                                className="shrink-0 cursor-grab rounded p-1 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-muted)] active:cursor-grabbing"
+                                aria-label={`Drag to reorder ${item.name}`}
+                                title="Drag to reorder"
                               >
-                                <MoreHorizontal className="h-4 w-4" />
+                                <GripVertical className="h-4 w-4" />
                               </button>
-                              {menuFor === item.id && (
-                                <div className="absolute right-0 top-full z-20 mt-1 min-w-[160px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
-                                  <button
-                                    type="button"
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                    onClick={() => {
-                                      setEditingWishlist(item)
-                                      setMenuFor(null)
-                                    }}
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" /> Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                    onClick={() => {
-                                      updateWishlistItem(item.id, { acquired: !item.acquired })
-                                      setMenuFor(null)
-                                    }}
-                                  >
-                                    {item.acquired ? <Circle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                                    {item.acquired ? 'Mark as not acquired' : 'Mark as acquired'}
-                                  </button>
-                                  <div className="my-1 h-px bg-[var(--border-subtle)]" />
-                                  <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
-                                    Move to
-                                  </div>
-                                  <button
-                                    type="button"
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                    onClick={() => {
-                                      moveWishlistToBill(item.id, 'recurring')
-                                      setMenuFor(null)
-                                    }}
-                                  >
-                                    <ArrowRightLeft className="h-3.5 w-3.5" /> Recurring
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                    onClick={() => {
-                                      moveWishlistToBill(item.id, 'one-off')
-                                      setMenuFor(null)
-                                    }}
-                                  >
-                                    <ArrowRightLeft className="h-3.5 w-3.5" /> One-off
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                    onClick={() => {
-                                      moveWishlistToBill(item.id, 'debt')
-                                      setMenuFor(null)
-                                    }}
-                                  >
-                                    <ArrowRightLeft className="h-3.5 w-3.5" /> Debt
-                                  </button>
-                                  <div className="my-1 h-px bg-[var(--border-subtle)]" />
-                                  <button
-                                    type="button"
-                                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
-                                    onClick={() => {
-                                      removeWishlistItem(item.id)
-                                      setMenuFor(null)
-                                    }}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" /> Delete
-                                  </button>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={planned}
+                                aria-label={`Include ${item.name} in plan`}
+                                onClick={() => updateWishlistItem(item.id, { included: !item.included })}
+                                disabled={item.acquired && !isGroup}
+                                className={cn(
+                                  'inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors disabled:opacity-40',
+                                  planned ? 'border-[var(--text)] bg-[var(--text)]' : 'border-[var(--border-input)] bg-[var(--bg-muted)]',
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    'block h-[18px] w-[18px] rounded-full shadow-sm transition-transform',
+                                    planned
+                                      ? 'translate-x-5 bg-[var(--bg)]'
+                                      : 'translate-x-0 bg-white ring-1 ring-black/15 dark:bg-neutral-300 dark:ring-0',
+                                  )}
+                                />
+                              </button>
+
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {isGroup && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setOpenLabels((prev) => ({ ...prev, [item.id]: !(prev[item.id] !== false) }))}
+                                      className="rounded p-0.5 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                      aria-label={labelOpen ? `Collapse ${item.name}` : `Expand ${item.name}`}
+                                      aria-expanded={labelOpen}
+                                    >
+                                      {labelOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                                    </button>
+                                  )}
+                                  <span className={cn('text-sm font-medium', (!planned || item.acquired) && 'text-[var(--text-muted)]', item.acquired && 'line-through')}>{item.name}</span>
+                                  {isGroup && <Badge tone="muted">{children.length} items</Badge>}
+                                  {item.acquired && <Badge tone="good">Acquired</Badge>}
+                                  {!isGroup && item.currency !== 'NGN' && <Badge tone="muted">{item.currency}</Badge>}
                                 </div>
-                              )}
+                                {item.note && <div className="mt-0.5 text-xs text-[var(--text-faint)]">{item.note}</div>}
+                              </div>
+
+                              <div className={cn('shrink-0 text-sm font-medium tabular-nums', !planned && 'text-[var(--text-faint)]')}>
+                                {amountNgn > 0 ? formatMoney(amountNgn, sym) : (!isGroup && item.currency !== 'NGN') ? `${item.currency} ${item.amount}` : formatMoney(item.amount, sym)}
+                              </div>
+
+                              <div className="relative shrink-0" ref={menuFor === item.id ? menuRef : undefined}>
+                                <button
+                                  type="button"
+                                  onClick={() => setMenuFor(menuFor === item.id ? null : item.id)}
+                                  className="rounded-lg p-1.5 text-[var(--text-faint)] opacity-100 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                                  aria-label={`Actions for ${item.name}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={menuFor === item.id}
+                                >
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </button>
+                                {menuFor === item.id && (
+                                  <div className="absolute right-0 top-full z-20 mt-1 min-w-[160px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 shadow-lg">
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                      onClick={() => {
+                                        setEditingWishlist(item)
+                                        setMenuFor(null)
+                                      }}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" /> Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                      onClick={() => {
+                                        updateWishlistItem(item.id, { acquired: !item.acquired })
+                                        setMenuFor(null)
+                                      }}
+                                    >
+                                      {item.acquired ? <Circle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                                      {item.acquired ? 'Mark as not acquired' : 'Mark as acquired'}
+                                    </button>
+                                    {!isChild && (
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                        onClick={() => {
+                                          setAddingSubItemForWishlist(item)
+                                          setMenuFor(null)
+                                        }}
+                                      >
+                                        <CornerDownRight className="h-3.5 w-3.5" /> Add sub-item
+                                      </button>
+                                    )}
+                                    {!isChild && prevParent && (
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                        onClick={() => {
+                                          setWishlistParent(item.id, prevParent.id)
+                                          setMenuFor(null)
+                                        }}
+                                      >
+                                        <CornerDownRight className="h-3.5 w-3.5" /> Nest under {prevParent.name}
+                                      </button>
+                                    )}
+                                    {isChild && (
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                        onClick={() => {
+                                          setWishlistParent(item.id, undefined)
+                                          setMenuFor(null)
+                                        }}
+                                      >
+                                        <CornerDownRight className="h-3.5 w-3.5" /> Un-nest
+                                      </button>
+                                    )}
+                                    <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                                    <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
+                                      Move to
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                      onClick={() => {
+                                        moveWishlistToBill(item.id, 'recurring')
+                                        setMenuFor(null)
+                                      }}
+                                    >
+                                      <ArrowRightLeft className="h-3.5 w-3.5" /> Recurring
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                      onClick={() => {
+                                        moveWishlistToBill(item.id, 'one-off')
+                                        setMenuFor(null)
+                                      }}
+                                    >
+                                      <ArrowRightLeft className="h-3.5 w-3.5" /> One-off
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                      onClick={() => {
+                                        moveWishlistToBill(item.id, 'debt')
+                                        setMenuFor(null)
+                                      }}
+                                    >
+                                      <ArrowRightLeft className="h-3.5 w-3.5" /> Debt
+                                    </button>
+                                    <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                                    <button
+                                      type="button"
+                                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                                      onClick={() => {
+                                        removeWishlistItem(item.id)
+                                        setMenuFor(null)
+                                      }}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" /> Delete
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        )
-                      })}
+                          )
+                        })
+                      })()}
                     </div>
                   )
                 )}
@@ -835,10 +944,22 @@ export function DashboardPage() {
       {editingWishlist && (
         <WishlistFormModal
           item={editingWishlist}
+          groups={wishlist}
           onClose={() => setEditingWishlist(null)}
           onSave={(payload) => {
             updateWishlistItem(editingWishlist.id, payload)
             setEditingWishlist(null)
+          }}
+        />
+      )}
+      {addingSubItemForWishlist && (
+        <WishlistFormModal
+          parentId={addingSubItemForWishlist.id}
+          groups={wishlist}
+          onClose={() => setAddingSubItemForWishlist(null)}
+          onSave={(payload) => {
+            addWishlistItem(payload)
+            setAddingSubItemForWishlist(null)
           }}
         />
       )}
@@ -858,6 +979,7 @@ export function DashboardPage() {
       {addingBill && (
         <BillFormModal
           groups={bills}
+          wishlistGroups={wishlist}
           currencySymbol={sym}
           currencyCode={settings.currency || 'NGN'}
           onClose={() => setAddingBill(false)}
@@ -883,7 +1005,11 @@ export function DashboardPage() {
                 e.preventDefault()
                 const label = groupLabel.trim()
                 if (!label) return
-                createBillGroup(label, groupPrompt.kind, [groupPrompt.targetId, groupPrompt.dragId])
+                if (groupPrompt.kind === 'wishlist') {
+                  createWishlistGroup(label, [groupPrompt.targetId, groupPrompt.dragId])
+                } else {
+                  createBillGroup(label, groupPrompt.kind, [groupPrompt.targetId, groupPrompt.dragId])
+                }
                 setGroupPrompt(null)
                 setGroupLabel('')
               }}
