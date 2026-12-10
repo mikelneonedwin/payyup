@@ -4,7 +4,7 @@ import { Badge, Button, Card, CardHeader, Empty, Field, Input, PageHeader, Stat 
 import { BillFormModal } from '../components/BillFormModal'
 import { WishlistFormModal } from '../components/WishlistFormModal'
 import { formatMoney } from '../lib/format'
-import { isBillPlanned, paidBillsTotal, plannedBillsTotal, plannedByKind, plannedWishlistTotalNgn, savingsAmount, wishlistPlannedAmountNgn } from '../lib/calc'
+import { isBillPlanned, isPaidBillLeaf, paidBillsTotal, plannedBillsTotal, plannedByKind, plannedWishlistTotalNgn, savingsAmount, wishlistPlannedAmountNgn } from '../lib/calc'
 import { useFinance } from '../store/finance'
 import { cn } from '../lib/cn'
 import type { BillItem, BillKind, WishlistItem } from '../types'
@@ -80,8 +80,20 @@ export function DashboardPage() {
   const plannedBills = bills.filter((bill) => isBillPlanned(bill, bills))
   const pendingBills = plannedBills.filter((bill) => !bill.paid)
   const pendingBillsTotal = pendingBills.reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0)
+  const pendingByKind = {
+    recurring: pendingBills.filter((bill) => bill.kind === 'recurring').reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0),
+    oneOff: pendingBills.filter((bill) => bill.kind === 'one-off').reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0),
+    debt: pendingBills.filter((bill) => bill.kind === 'debt').reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0),
+  }
+  const unpaidBillItems = bills.filter((bill) => {
+    if (bill.paid) return false
+    const children = bills.filter((child) => child.parentId === bill.id)
+    return children.length === 0 || children.some((child) => !child.paid)
+  })
+  const paidBills = bills.filter((bill) => isPaidBillLeaf(bill, bills))
   const deferredDebts = bills.filter((b) => b.kind === 'debt' && b.debtStatus === 'deferred')
   const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [showPaidBills, setShowPaidBills] = useState(false)
   const [editing, setEditing] = useState<BillItem | null>(null)
   const [editingWishlist, setEditingWishlist] = useState<WishlistItem | null>(null)
   const [addingBill, setAddingBill] = useState(false)
@@ -194,6 +206,15 @@ export function DashboardPage() {
                     </>
                   )
                 )}
+                <label className="flex cursor-pointer items-center gap-2 px-2 text-sm text-[var(--text-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={showPaidBills}
+                    onChange={(e) => setShowPaidBills(e.target.checked)}
+                    className="h-4 w-4 rounded border-[var(--border-input)] accent-[var(--accent)]"
+                  />
+                  Show paid bills
+                </label>
                 <Button variant="secondary" onClick={() => setAddingBill(true)}><Plus className="h-4 w-4" /> Add item</Button>
               </div>
             }
@@ -204,23 +225,32 @@ export function DashboardPage() {
             <div className="divide-y divide-[var(--border-subtle)]">
               {(
                 [
-                  { kind: 'recurring', label: 'Recurring', items: bills.filter((b) => b.kind === 'recurring'), total: byKind.recurring },
-                  { kind: 'one-off', label: 'One-offs', items: bills.filter((b) => b.kind === 'one-off'), total: byKind.oneOff },
-                  { kind: 'debt', label: 'Debts', items: bills.filter((b) => b.kind === 'debt'), total: byKind.debt },
+                  { kind: 'recurring', label: 'Recurring', items: unpaidBillItems.filter((bill) => bill.kind === 'recurring'), total: pendingByKind.recurring },
+                  { kind: 'one-off', label: 'One-offs', items: unpaidBillItems.filter((bill) => bill.kind === 'one-off'), total: pendingByKind.oneOff },
+                  { kind: 'debt', label: 'Debts', items: unpaidBillItems.filter((bill) => bill.kind === 'debt'), total: pendingByKind.debt },
+                  ...(showPaidBills ? [{ kind: 'paid' as const, label: 'Paid', items: paidBills, total: paidTotal }] : []),
                 ] as const
               ).map((group) => {
-                const isOpen = openGroups[group.kind]
+                const isPaidSection = group.kind === 'paid'
+                const sectionKind = isPaidSection ? null : group.kind
+                const isOpen = sectionKind === null ? true : openGroups[sectionKind]
                 return (
                   <div key={group.kind}>
                     <button
                       type="button"
-                      onClick={() => setOpenGroups((prev) => ({ ...prev, [group.kind]: !prev[group.kind] }))}
+                      onClick={() => {
+                        if (sectionKind === null) {
+                          setShowPaidBills(false)
+                          return
+                        }
+                        setOpenGroups((prev) => ({ ...prev, [sectionKind]: !prev[sectionKind] }))
+                      }}
                       onDragOver={(e) => {
-                        if (dragId && dragKind === 'bill') e.preventDefault()
+                        if (sectionKind && dragId && dragKind === 'bill') e.preventDefault()
                       }}
                       onDrop={(e) => {
                         e.preventDefault()
-                        if (dragId && dragKind === 'bill') {
+                        if (sectionKind && dragId && dragKind === 'bill') {
                           const draggedBill = bills.find((b) => b.id === dragId)
                           if (draggedBill?.parentId) {
                             setBillParent(dragId, undefined)
@@ -253,25 +283,29 @@ export function DashboardPage() {
                     {isOpen && (
                       group.items.length === 0 ? (
                         <div className="px-5 py-4 text-xs text-[var(--text-faint)]">
-                          No {group.label.toLowerCase()} yet.
+                          {isPaidSection ? 'No paid bills yet.' : `No ${group.label.toLowerCase()} yet.`}
                         </div>
                       ) : (
                         <div className="divide-y divide-[var(--border-subtle)]">
                           {(() => {
-                            const topLevel = group.items.filter((b) => !b.parentId || !group.items.some((p) => p.id === b.parentId))
-                            const orderedWithChildren = topLevel.flatMap((parent, idx) => {
-                              const children = group.items.filter((b) => b.parentId === parent.id)
-                              const prevParent = idx > 0 ? topLevel[idx - 1] : null
-                              const labelOpen = openLabels[parent.id] !== false
-                              return [
-                                { bill: parent, isChild: false, prevParent, children, labelOpen },
-                                ...(labelOpen
-                                  ? children.map((child) => ({ bill: child, isChild: true, prevParent: null, children: [] as BillItem[], labelOpen: true }))
-                                  : []),
-                              ]
-                            })
+                            const topLevel = isPaidSection
+                              ? group.items
+                              : group.items.filter((b) => !b.parentId || !group.items.some((p) => p.id === b.parentId))
+                            const orderedWithChildren = isPaidSection
+                              ? group.items.map((bill) => ({ bill, isChild: false, prevParent: null, children: [] as BillItem[], labelOpen: true }))
+                              : topLevel.flatMap((parent, idx) => {
+                                  const children = group.items.filter((b) => b.parentId === parent.id)
+                                  const prevParent = idx > 0 ? topLevel[idx - 1] : null
+                                  const labelOpen = openLabels[parent.id] !== false
+                                  return [
+                                    { bill: parent, isChild: false, prevParent, children, labelOpen },
+                                    ...(labelOpen
+                                      ? children.map((child) => ({ bill: child, isChild: true, prevParent: null, children: [] as BillItem[], labelOpen: true }))
+                                      : []),
+                                  ]
+                                })
                             return orderedWithChildren.map(({ bill, isChild, prevParent, children, labelOpen }) => {
-                            const isGroup = Boolean(bill.isGroup) || (!isChild && children.length > 0)
+                            const isGroup = !isPaidSection && (Boolean(bill.isGroup) || (!isChild && children.length > 0))
                             const includedChildren = children.filter((c) => c.included && !(c.kind === 'debt' && c.debtStatus === 'deferred'))
                             const deferred = bill.kind === 'debt' && bill.debtStatus === 'deferred'
                             const planned = isGroup ? bill.included : (bill.included && !deferred)
@@ -294,7 +328,7 @@ export function DashboardPage() {
                                 }}
                                 onDragOver={(e) => {
                                   e.preventDefault()
-                                  if (dragId && dragKind === 'bill') {
+                                  if (!isPaidSection && dragId && dragKind === 'bill') {
                                     setDragOverId(bill.id)
                                     const rect = e.currentTarget.getBoundingClientRect()
                                     setDragIndent(e.clientX - rect.left > 64)
@@ -302,7 +336,7 @@ export function DashboardPage() {
                                 }}
                                 onDrop={(e) => {
                                   e.preventDefault()
-                                  if (dragId && dragKind === 'bill') {
+                                  if (!isPaidSection && dragId && dragKind === 'bill') {
                                     const draggedBill = bills.find((b) => b.id === dragId)
                                     const sameGroup =
                                       Boolean(draggedBill?.parentId) &&
@@ -338,27 +372,29 @@ export function DashboardPage() {
                                   setDragIndent(false)
                                 }}
                               >
-                                <button
-                                  type="button"
-                                  draggable
-                                  onDragStart={(e) => {
-                                    setDragId(bill.id)
-                                    setDragKind('bill')
-                                    e.dataTransfer.effectAllowed = 'move'
-                                    e.dataTransfer.setData('text/plain', bill.id)
-                                  }}
-                                  onDragEnd={() => {
-                                    setDragId(null)
-                                    setDragKind(null)
-                                    setDragOverId(null)
-                                    setDragIndent(false)
-                                  }}
-                                  className="shrink-0 cursor-grab rounded p-1 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-muted)] active:cursor-grabbing"
-                                  aria-label={`Drag to reorder ${bill.name}`}
-                                  title="Drag to reorder"
-                                >
-                                  <GripVertical className="h-4 w-4" />
-                                </button>
+                                {!isPaidSection && (
+                                  <button
+                                    type="button"
+                                    draggable
+                                    onDragStart={(e) => {
+                                      setDragId(bill.id)
+                                      setDragKind('bill')
+                                      e.dataTransfer.effectAllowed = 'move'
+                                      e.dataTransfer.setData('text/plain', bill.id)
+                                    }}
+                                    onDragEnd={() => {
+                                      setDragId(null)
+                                      setDragKind(null)
+                                      setDragOverId(null)
+                                      setDragIndent(false)
+                                    }}
+                                    className="shrink-0 cursor-grab rounded p-1 text-[var(--text-faint)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-muted)] active:cursor-grabbing"
+                                    aria-label={`Drag to reorder ${bill.name}`}
+                                    title="Drag to reorder"
+                                  >
+                                    <GripVertical className="h-4 w-4" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   role="switch"
@@ -450,7 +486,7 @@ export function DashboardPage() {
                                         {bill.paid ? <Circle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                                         {bill.paid ? 'Mark as unpaid' : 'Mark as paid'}
                                       </button>
-                                      {!isChild && (
+                                      {!isPaidSection && !isChild && (
                                         <button
                                           type="button"
                                           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
@@ -462,7 +498,7 @@ export function DashboardPage() {
                                           <CornerDownRight className="h-3.5 w-3.5" /> Add sub-item
                                         </button>
                                       )}
-                                      {!isChild && prevParent && (
+                                      {!isPaidSection && !isChild && prevParent && (
                                         <button
                                           type="button"
                                           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
@@ -474,7 +510,7 @@ export function DashboardPage() {
                                           <CornerDownRight className="h-3.5 w-3.5" /> Nest under {prevParent.name}
                                         </button>
                                       )}
-                                      {isChild && (
+                                      {!isPaidSection && isChild && (
                                         <button
                                           type="button"
                                           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
@@ -486,56 +522,61 @@ export function DashboardPage() {
                                           <CornerDownRight className="h-3.5 w-3.5" /> Un-nest
                                         </button>
                                       )}
-                                      <div className="my-1 h-px bg-[var(--border-subtle)]" />
-                                      <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
-                                        Move to
-                                      </div>
-                                      {bill.kind !== 'recurring' && (
+                                      {!isPaidSection && (
+                                        <>
                                         <button
-                                          type="button"
-                                          className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                          onClick={() => {
-                                            updateBill(bill.id, { kind: 'recurring', debtStatus: undefined })
-                                            setMenuFor(null)
-                                          }}
-                                        >
-                                          <ArrowRightLeft className="h-3.5 w-3.5" /> Recurring
-                                        </button>
+                                          <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                                          <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
+                                            Move to
+                                          </div>
+                                          {bill.kind !== 'recurring' && (
+                                            <button
+                                              type="button"
+                                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                              onClick={() => {
+                                                updateBill(bill.id, { kind: 'recurring', debtStatus: undefined })
+                                                setMenuFor(null)
+                                              }}
+                                            >
+                                              <ArrowRightLeft className="h-3.5 w-3.5" /> Recurring
+                                            </button>
+                                          )}
+                                          {bill.kind !== 'one-off' && (
+                                            <button
+                                              type="button"
+                                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                              onClick={() => {
+                                                updateBill(bill.id, { kind: 'one-off', debtStatus: undefined })
+                                                setMenuFor(null)
+                                              }}
+                                            >
+                                              <ArrowRightLeft className="h-3.5 w-3.5" /> One-off
+                                            </button>
+                                          )}
+                                          {bill.kind !== 'debt' && (
+                                            <button
+                                              type="button"
+                                              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                              onClick={() => {
+                                                updateBill(bill.id, { kind: 'debt', debtStatus: 'active' })
+                                                setMenuFor(null)
+                                              }}
+                                            >
+                                              <ArrowRightLeft className="h-3.5 w-3.5" /> Debt
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
+                                            onClick={() => {
+                                              moveBillToWishlist(bill.id)
+                                              setMenuFor(null)
+                                            }}
+                                          >
+                                            <ArrowRightLeft className="h-3.5 w-3.5" /> Wishlist
+                                          </button>
+                                        </>
                                       )}
-                                      {bill.kind !== 'one-off' && (
-                                        <button
-                                          type="button"
-                                          className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                          onClick={() => {
-                                            updateBill(bill.id, { kind: 'one-off', debtStatus: undefined })
-                                            setMenuFor(null)
-                                          }}
-                                        >
-                                          <ArrowRightLeft className="h-3.5 w-3.5" /> One-off
-                                        </button>
-                                      )}
-                                      {bill.kind !== 'debt' && (
-                                        <button
-                                          type="button"
-                                          className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                          onClick={() => {
-                                            updateBill(bill.id, { kind: 'debt', debtStatus: 'active' })
-                                            setMenuFor(null)
-                                          }}
-                                        >
-                                          <ArrowRightLeft className="h-3.5 w-3.5" /> Debt
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                                        onClick={() => {
-                                          moveBillToWishlist(bill.id)
-                                          setMenuFor(null)
-                                        }}
-                                      >
-                                        <ArrowRightLeft className="h-3.5 w-3.5" /> Wishlist
-                                      </button>
                                       <div className="my-1 h-px bg-[var(--border-subtle)]" />
                                       <button
                                         type="button"
