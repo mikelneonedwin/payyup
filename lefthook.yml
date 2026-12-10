@@ -1,0 +1,12 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: typecheck
+      run: bun run typecheck
+    - name: lint
+      run: bun run lint
+
+pre-push:
+  jobs:
+    - name: build
+      run: bun run build

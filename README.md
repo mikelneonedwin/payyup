@@ -21,6 +21,8 @@ bun install
 bun run dev
 ```
 
+`bun install` also installs Lefthook Git hooks. Commits run the type check and lint, and pushes run the production build so build errors are caught before they reach Vercel.
+
 To create a production build and preview the PWA locally:
 
 ```bash
