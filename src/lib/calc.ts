@@ -24,7 +24,7 @@ export function plannedBillsTotal(bills: BillItem[]): number {
 
 export function paidBillsTotal(bills: BillItem[]): number {
   return bills
-    .filter((bill) => bill.paid && isBillPlanned(bill, bills))
+    .filter((bill) => bill.paid && !bill.isGroup)
     .reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0)
 }
 

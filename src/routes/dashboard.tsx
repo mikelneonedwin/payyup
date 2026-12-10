@@ -4,7 +4,7 @@ import { Badge, Button, Card, CardHeader, Empty, Field, Input, PageHeader, Stat 
 import { BillFormModal } from '../components/BillFormModal'
 import { WishlistFormModal } from '../components/WishlistFormModal'
 import { formatMoney } from '../lib/format'
-import { isBillPlanned, isWishlistPlanned, paidBillsTotal, plannedBillsTotal, plannedByKind, plannedWishlistTotalNgn, savingsAmount, wishlistPlannedAmountNgn } from '../lib/calc'
+import { isBillPlanned, paidBillsTotal, plannedBillsTotal, plannedByKind, plannedWishlistTotalNgn, savingsAmount, wishlistPlannedAmountNgn } from '../lib/calc'
 import { useFinance } from '../store/finance'
 import { cn } from '../lib/cn'
 import type { BillItem, BillKind, WishlistItem } from '../types'
@@ -78,6 +78,8 @@ export function DashboardPage() {
   const byKind = plannedByKind(bills)
   const left = income - savings - plannedTotal - plannedWishlist
   const plannedBills = bills.filter((bill) => isBillPlanned(bill, bills))
+  const pendingBills = plannedBills.filter((bill) => !bill.paid)
+  const pendingBillsTotal = pendingBills.reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0)
   const deferredDebts = bills.filter((b) => b.kind === 'debt' && b.debtStatus === 'deferred')
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [editing, setEditing] = useState<BillItem | null>(null)
@@ -161,21 +163,9 @@ export function DashboardPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Income" value={formatMoney(income, sym)} detail="Money coming in this period" />
-        {savingsEnabled && (
-          <Stat
-            label="Savings target"
-            value={formatMoney(savings, sym)}
-            detail={settings.savingsType === 'percent' ? `${settings.savingsValue}% of income` : 'Fixed savings target'}
-          />
-        )}
-        <Stat label="Planned out" value={formatMoney(plannedTotal + plannedWishlist, sym)} detail={`${plannedBills.length + wishlist.filter((w) => isWishlistPlanned(w, wishlist)).length} item${plannedBills.length + wishlist.filter((w) => isWishlistPlanned(w, wishlist)).length === 1 ? '' : 's'} in plan`} tone="warn" />
-        <Stat label="Cash left" value={formatMoney(income - paidTotal, sym)} detail="Income minus paid bills" tone={income - paidTotal < 0 ? 'danger' : 'good'} />
-        <Stat
-          label="Left for you"
-          value={formatMoney(left, sym)}
-          detail={left < 0 ? (savingsEnabled ? 'Over plan. Adjust bills or savings.' : 'Over plan. Adjust your bills.') : savingsEnabled ? 'After savings and planned bills' : 'After planned bills'}
-          tone={left < 0 ? 'danger' : 'good'}
-        />
+        <Stat label="Total bills" value={formatMoney(plannedTotal, sym)} detail={`${plannedBills.length} bill${plannedBills.length === 1 ? '' : 's'} in plan`} tone="warn" />
+        <Stat label="Pending bills" value={formatMoney(pendingBillsTotal, sym)} detail={`${pendingBills.length} bill${pendingBills.length === 1 ? '' : 's'} left to pay`} />
+        <Stat label="Current funds" value={formatMoney(income - paidTotal, sym)} detail="Income after paid bills" tone={income - paidTotal < 0 ? 'danger' : 'good'} />
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
