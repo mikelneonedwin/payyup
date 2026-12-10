@@ -159,7 +159,7 @@ export function DashboardPage() {
         }
       />
 
-      <div className={cn('grid gap-4 sm:grid-cols-2', savingsEnabled ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Income" value={formatMoney(income, sym)} detail="Money coming in this period" />
         {savingsEnabled && (
           <Stat
