@@ -18,7 +18,12 @@ type FormState = {
   parentId: string
 }
 
-function toForm(item?: WishlistItem | null, parentId?: string): FormState {
+function getDefaultIncluded(parentId: string, groups: WishlistItem[]) {
+  const parentGroup = groups.find((group) => group.id === parentId && group.isGroup)
+  return parentGroup?.included ?? Boolean(parentId)
+}
+
+function toForm({ item, parentId, groups }: { item?: WishlistItem | null; parentId?: string; groups: WishlistItem[] }): FormState {
   if (!item) {
     return {
       name: '',
@@ -29,7 +34,7 @@ function toForm(item?: WishlistItem | null, parentId?: string): FormState {
       estimateMinNgn: '',
       estimateMaxNgn: '',
       note: '',
-      included: false,
+      included: getDefaultIncluded(parentId ?? '', groups),
       parentId: parentId ?? '',
     }
   }
@@ -60,7 +65,7 @@ export function WishlistFormModal({
   onClose: () => void
   onSave: (payload: Omit<WishlistItem, 'id' | 'createdAt'>) => void
 }) {
-  const [form, setForm] = useState<FormState>(() => toForm(item, parentId))
+  const [form, setForm] = useState<FormState>(() => toForm({ item, parentId, groups }))
   const isGroup = Boolean(item?.isGroup)
   const availableGroups = groups.filter((g) => g.isGroup && g.id !== item?.id)
 
@@ -147,7 +152,13 @@ export function WishlistFormModal({
           )}
           {!item && !parentId && !isGroup && availableGroups.length > 0 && (
             <Field label="Group label" hint="Optional">
-              <Select value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
+              <Select
+                value={form.parentId}
+                onChange={(e) => {
+                  const nextParentId = e.target.value
+                  setForm({ ...form, parentId: nextParentId, included: getDefaultIncluded(nextParentId, groups) })
+                }}
+              >
                 <option value="">None (top-level)</option>
                 {availableGroups.map((g) => (
                   <option key={g.id} value={g.id}>{g.name}</option>
