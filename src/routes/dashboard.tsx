@@ -524,7 +524,6 @@ export function DashboardPage() {
                                       )}
                                       {!isPaidSection && (
                                         <>
-                                        <button
                                           <div className="my-1 h-px bg-[var(--border-subtle)]" />
                                           <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-faint)]">
                                             Move to
