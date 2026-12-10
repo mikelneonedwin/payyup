@@ -22,9 +22,13 @@ export function plannedBillsTotal(bills: BillItem[]): number {
   return bills.filter((bill) => isBillPlanned(bill, bills)).reduce((sum, b) => sum + (Number(b.amount) || 0), 0)
 }
 
+export function isPaidBillLeaf(bill: BillItem, bills: BillItem[]): boolean {
+  return Boolean(bill.paid) && !bill.isGroup && !bills.some((child) => child.parentId === bill.id)
+}
+
 export function paidBillsTotal(bills: BillItem[]): number {
   return bills
-    .filter((bill) => bill.paid && !bill.isGroup)
+    .filter((bill) => isPaidBillLeaf(bill, bills))
     .reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0)
 }
 

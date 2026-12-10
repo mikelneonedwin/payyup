@@ -91,16 +91,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setState((prev) => {
         const target = prev.bills.find((b) => b.id === id)
         if (!target) return prev
+        const targetIsGroup = target.isGroup || prev.bills.some((b) => b.parentId === id)
+        const paidParentIdToReset = patch.paid === false && target.parentId && prev.bills.some(
+          (b) => b.id === target.parentId && b.paid && (b.isGroup || prev.bills.some((child) => child.parentId === b.id)),
+        )
+          ? target.parentId
+          : undefined
 
         const nextBills = prev.bills.map((b) => {
           if (b.id === id) return { ...b, ...patch, updatedAt: now }
+          if (b.id === paidParentIdToReset) return { ...b, paid: false, updatedAt: now }
           if (b.parentId === id) {
             const childPatch: Partial<BillItem> = {}
             if (patch.kind) {
               childPatch.kind = patch.kind
               childPatch.debtStatus = patch.kind === 'debt' ? (b.debtStatus ?? 'active') : undefined
             }
-            if (target.isGroup && patch.paid !== undefined) {
+            if (targetIsGroup && patch.paid !== undefined) {
               childPatch.paid = patch.paid
             }
             if (Object.keys(childPatch).length > 0) {
