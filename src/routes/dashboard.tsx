@@ -159,13 +159,16 @@ export function DashboardPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className={cn('grid gap-4 sm:grid-cols-2', savingsEnabled ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
         <Stat label="Income" value={formatMoney(income, sym)} detail="Money coming in this period" />
-        <Stat
-          label="Savings target"
-          value={savingsEnabled ? formatMoney(savings, sym) : 'Off'}
-          detail={savingsEnabled ? settings.savingsType === 'percent' ? `${settings.savingsValue}% of income` : 'Fixed savings target' : 'Savings are turned off'}
-        />
+        {savingsEnabled && (
+          <Stat
+            label="Savings target"
+            value={formatMoney(savings, sym)}
+            detail={settings.savingsType === 'percent' ? `${settings.savingsValue}% of income` : 'Fixed savings target'}
+          />
+        )}
+        <Stat label="Planned out" value={formatMoney(plannedTotal + plannedWishlist, sym)} detail={`${plannedBills.length + wishlist.filter((w) => isWishlistPlanned(w, wishlist)).length} item${plannedBills.length + wishlist.filter((w) => isWishlistPlanned(w, wishlist)).length === 1 ? '' : 's'} in plan`} tone="warn" />
         <Stat label="Cash left" value={formatMoney(income - paidTotal, sym)} detail="Income minus paid bills" tone={income - paidTotal < 0 ? 'danger' : 'good'} />
         <Stat
           label="Left for you"
