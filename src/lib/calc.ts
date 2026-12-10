@@ -22,6 +22,12 @@ export function plannedBillsTotal(bills: BillItem[]): number {
   return bills.filter((bill) => isBillPlanned(bill, bills)).reduce((sum, b) => sum + (Number(b.amount) || 0), 0)
 }
 
+export function paidBillsTotal(bills: BillItem[]): number {
+  return bills
+    .filter((bill) => bill.paid && isBillPlanned(bill, bills))
+    .reduce((sum, bill) => sum + (Number(bill.amount) || 0), 0)
+}
+
 export function plannedByKind(bills: BillItem[]) {
   const planned = bills.filter((bill) => isBillPlanned(bill, bills))
   return {
