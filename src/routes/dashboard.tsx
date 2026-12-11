@@ -12,7 +12,7 @@ import type { BillItem, BillKind, WishlistItem } from '../types'
 const OPEN_GROUPS_KEY = 'payyup.dashboard.openGroups'
 const OPEN_LABELS_KEY = 'payyup.dashboard.openLabels'
 
-type GroupKey = BillKind | 'wishlist'
+type GroupKey = BillKind | 'wishlist' | 'paid'
 
 function loadOpenLabels(): Record<string, boolean> {
   try {
@@ -33,6 +33,7 @@ function loadOpenGroups(counts: Record<GroupKey, number>): Record<GroupKey, bool
     'one-off': counts['one-off'] > 0,
     debt: counts.debt > 0,
     wishlist: counts.wishlist > 0,
+    paid: counts.paid > 0,
   }
   try {
     const raw = localStorage.getItem(OPEN_GROUPS_KEY)
@@ -43,6 +44,7 @@ function loadOpenGroups(counts: Record<GroupKey, number>): Record<GroupKey, bool
       'one-off': typeof parsed['one-off'] === 'boolean' ? parsed['one-off'] : defaults['one-off'],
       debt: typeof parsed.debt === 'boolean' ? parsed.debt : defaults.debt,
       wishlist: typeof parsed.wishlist === 'boolean' ? parsed.wishlist : defaults.wishlist,
+      paid: typeof parsed.paid === 'boolean' ? parsed.paid : defaults.paid,
     }
   } catch {
     return defaults
@@ -123,6 +125,7 @@ export function DashboardPage() {
       'one-off': bills.filter((b) => b.kind === 'one-off').length,
       debt: bills.filter((b) => b.kind === 'debt').length,
       wishlist: wishlistItems.length,
+      paid: paidItems.length,
     }),
   )
   const [openLabels, setOpenLabels] = useState<Record<string, boolean>>(loadOpenLabels)
@@ -582,16 +585,26 @@ export function DashboardPage() {
               })}
 
               <div>
-                <div className="flex w-full items-center justify-between gap-3 bg-[var(--bg-subtle)] px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setOpenGroups((prev) => ({ ...prev, paid: !prev.paid }))}
+                  aria-expanded={openGroups.paid}
+                  className="flex w-full items-center justify-between gap-3 bg-[var(--bg-subtle)] px-5 py-3 text-left transition-colors hover:bg-[var(--bg-muted)]"
+                >
                   <div className="flex items-center gap-2">
+                    {openGroups.paid ? (
+                      <ChevronDown className="h-4 w-4 text-[var(--text-faint)]" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-[var(--text-faint)]" />
+                    )}
                     <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Paid</span>
                     <Badge tone="muted">{paidItems.length}</Badge>
                   </div>
                   <span className="text-xs font-medium tabular-nums text-[var(--text-muted)]">
                     {formatMoney(paidCategoryTotal, sym)}
                   </span>
-                </div>
-                {paidItems.length === 0 ? (
+                </button>
+                {openGroups.paid && (paidItems.length === 0 ? (
                   <div className="px-5 py-4 text-xs text-[var(--text-faint)]">No paid items yet.</div>
                 ) : (
                   <div className="divide-y divide-[var(--border-subtle)]">
@@ -689,7 +702,7 @@ export function DashboardPage() {
                       )
                     })}
                   </div>
-                )}
+                ))}
               </div>
 
               <div>
